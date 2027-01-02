@@ -57,9 +57,13 @@ describe("a settled row's layers", () => {
 		assert.deepEqual(layers(words!), [], "words and their foot");
 		assert.deepEqual(
 			layers(code!).filter((each) => !each.startsWith("article")),
-			// With a mouse the copy button waits unseen over the code; without one (a headless Chromium may say it has none)
-			// it stands beside it.
-			["div: relative", "div: clips, mask", ...(mouse ? ["span: absolute, see-through"] : [])],
+			// With a mouse the copy button waits unseen over the code; without one (a touch screen, and a headless Chromium
+			// may say so) it stands over the first line, which fades out before it (`src/web/page.css`).
+			[
+				"div: relative",
+				"div: clips, mask",
+				...(mouse ? ["span: absolute, see-through"] : ["span: absolute", "span::before: absolute"]),
+			],
 			"code: its block, its scroller, its copy button",
 		);
 		await page.user.hover(document.querySelector(line)!);

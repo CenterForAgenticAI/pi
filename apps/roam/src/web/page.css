@@ -42,3 +42,57 @@
 	font: var(--semantic-typography-ui-secondary);
 	pointer-events: none;
 }
+
+/*
+ * On a touch screen Elanor gives a code block's Copy, always shown there, a column as high as the code. Here it lies over
+ * the first line, much as Elanor lays it with a mouse: the code has the block's whole width, and the longest line, scrolled
+ * to its end, clears it. It ends with that line: always there, it would cut the tops of the letters below. In Elanor's
+ * layer: a plugin's own styles still win. No `:has()` for a block without Copy: Safari would ask it of each word of code
+ * put in.
+ */
+@layer elanor {
+	@media (hover: none) {
+		[data-code-snippet][data-variant="block"] {
+			--code-snippet-copy-clearance: calc(
+				var(--semantic-dimension-space-padding-xx-large) +
+				var(--semantic-dimension-space-padding-xxx-large)
+			);
+		}
+
+		/* The code reads left to right everywhere; Copy stands at the page's end side. */
+		[data-code-snippet][data-variant="block"]:dir(ltr) > div:not(:last-child) > pre {
+			padding-right: var(--code-snippet-copy-clearance);
+		}
+
+		[data-code-snippet][data-variant="block"]:dir(rtl) > div:not(:last-child) > pre {
+			padding-left: var(--code-snippet-copy-clearance);
+		}
+
+		[data-code-snippet][data-variant="block"] > span {
+			position: absolute;
+			inset-block-start: 0;
+			inset-inline-end: 0;
+			box-sizing: border-box;
+			block-size: calc(1lh + var(--semantic-dimension-space-padding-medium));
+			margin: 0;
+			padding: var(--semantic-dimension-space-padding-medium);
+			padding-block-end: 0;
+			border-start-end-radius: inherit;
+			background: var(--semantic-color-background-fill-secondary);
+		}
+
+		[data-code-snippet][data-variant="block"] > span::before {
+			content: "";
+			position: absolute;
+			inset-block: 0;
+			inset-inline-end: 100%;
+			inline-size: var(--semantic-dimension-size-x-small);
+			background: linear-gradient(to right, transparent, var(--semantic-color-background-fill-secondary));
+			pointer-events: none;
+		}
+
+		[data-code-snippet][data-variant="block"] > span:dir(rtl)::before {
+			background: linear-gradient(to left, transparent, var(--semantic-color-background-fill-secondary));
+		}
+	}
+}
