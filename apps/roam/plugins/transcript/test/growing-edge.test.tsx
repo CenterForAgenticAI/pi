@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
+import { flushSync } from "react-dom";
 import { endTop, startTop } from "../list/edges.ts";
 import { PlainList } from "../list/plain-list.tsx";
 
@@ -90,6 +91,9 @@ describe("history above a growing answer", () => {
 		page.render(list(1000));
 		await waitFor(() => assert.equal(endTop(scroller), 800), { timeout: 3000 });
 		assert.equal(y(), before);
+		// The list hears of the growth with the next frame (its observer, the scroll event). All of the above can run within
+		// one, and then 0 is still the end it knows, which the finger would have reached.
+		await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
 		scroller.dispatchEvent(new Event("touchstart"));
 		move(0);
 		move(300);
@@ -114,14 +118,37 @@ describe("history above a growing answer", () => {
 		move(-300);
 		page.render(list(1143.90625));
 		await waitFor(() => assert.ok(away() && Number(scroller.dataset.scrollEnd) === 143.90625), { timeout: 3000 });
+		// Commit both growths without yielding: on a slow page the wheel would
+		// otherwise settle before we can report the browser's last step.
 		wheel(600);
-		page.render(list(1183.90625));
-		await waitFor(() => assert.equal(Number(scroller.dataset.scrollEnd), 183.90625), { timeout: 3000 });
+		flushSync(() => page.render(list(1183.90625)));
+		assert.equal(Number(scroller.dataset.scrollEnd), 183.90625);
 		move(142);
-		page.render(list(1224.90625));
-		await waitFor(() => assert.equal(Number(scroller.dataset.scrollEnd), 224.90625), { timeout: 3000 });
+		flushSync(() => page.render(list(1224.90625)));
+		assert.equal(Number(scroller.dataset.scrollEnd), 224.90625);
 		assert.ok(away(), "still short of the old end");
 		move(143);
 		await waitFor(() => assert.ok(!away(), "the truncated old end landed"), { timeout: 3000 });
+
+		// WebKit rounds a positive end to the next whole pixel. Home can go
+		// before the browser settles there, and End before Home settles.
+		await waitFor(() => assert.equal(scroller.dataset.capped, undefined), { timeout: 5000 });
+		const key = (key: string) => scroller.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
+		wheel(-300);
+		move(-300);
+		flushSync(() => page.render(list(1244.890625)));
+		assert.equal(Number(scroller.dataset.scrollEnd), 19.984375);
+		key("End");
+		move(20);
+		key("Home");
+		move(-2705);
+		flushSync(() => page.render(list(1284.859375)));
+		assert.equal(Number(scroller.dataset.scrollEnd), 59.953125);
+		assert.ok(away(), "Home left the rounded end");
+		key("End");
+		flushSync(() => page.render(list(1344.8125)));
+		move(-256);
+		move(60);
+		await waitFor(() => assert.ok(!away(), "the next End reached its old target"), { timeout: 3000 });
 	});
 });
