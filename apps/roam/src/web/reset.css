@@ -44,12 +44,17 @@ body {
 }
 
 /* WebKit can refuse editing or caret placement inside `user-select: none`. */
-:where(input, textarea, [contenteditable], [role="textbox"]) {
+:where(input),
+:where(textarea),
+:where([contenteditable]),
+:where([role="textbox"]) {
 	-webkit-user-select: text;
 	user-select: text;
 }
 
-:where(pre, code, samp):not(:where(a, button) *) {
+:where(pre):not(:where(a, button) *),
+:where(code):not(:where(a, button) *),
+:where(samp):not(:where(a, button) *) {
 	-webkit-user-select: text;
 	user-select: text;
 }

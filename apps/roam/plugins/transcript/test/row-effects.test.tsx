@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
 import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
+import { AnswerParts } from "../answer-markdown.tsx";
 import { PlainList } from "../list/plain-list.tsx";
 import { transcriptPage } from "./transcript-page.tsx";
 
@@ -43,9 +44,21 @@ describe("the transcript's edge fades", () => {
 			const long = "x".repeat(240);
 			await writer.stream(
 				{
-					text: ["~~~", "short", "~~~", "", "~~~", long, "~~~", "", "| Table |", "| --- |", `| ${long} |`].join(
-						"\n",
-					),
+					text: [
+						"~~~",
+						"short",
+						"~~~",
+						"",
+						"~~~",
+						long,
+						"~~~",
+						"",
+						"| Table |",
+						"| --- |",
+						`| ${long} |`,
+						"",
+						"- [ ] a task",
+					].join("\n"),
 					deltas: 1,
 				},
 				context,
@@ -81,6 +94,7 @@ describe("the transcript's edge fades", () => {
 			const ticker = list.querySelector("[data-transcript-activity][data-turnable]")!;
 			assert.equal(getComputedStyle(copy).touchAction, viewport.phone ? "manipulation" : "auto", "tap on Copy");
 			assert.equal(getComputedStyle(ticker).touchAction, viewport.phone ? "pan-x pinch-zoom" : "auto", "turn steps");
+			assert.ok(answer.querySelector('[role="checkbox"]') !== null, "a task's box, no button");
 			if (!viewport.phone) {
 				const targets = [...list.querySelectorAll("*")].filter((el) => getComputedStyle(el).touchAction !== "auto");
 				assert.deepEqual(
@@ -346,6 +360,54 @@ describe("the transcript's row layers", () => {
 		await draw(1);
 		assert.ok(!bundle.isConnected, "the new bundle left");
 		assert.equal(changes + observer.takeRecords().length, 0, "the shadow root's own children never changed");
+	});
+
+	it("marks the row while any of its code blocks has several pieces", async (t) => {
+		const supports = CSS.supports.bind(CSS);
+		t.mock.method(CSS, "supports", (key: string, value?: string) =>
+			value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
+		);
+		const page = await componentPage({ builtIns: [] });
+		const block = (lines: number) => `~~~\n${"code\n".repeat(lines)}~~~`;
+		const draw = async (lines: number[]) => {
+			page.render(
+				<div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+					<PlainList
+						rows={[{ key: "edge" }, { key: "answer" }]}
+						renderRow={({ key }) =>
+							key === "edge" ? null : (
+								<AnswerParts text={lines.map(block).join("\n\n")} writing reveal={undefined} />
+							)
+						}
+						anchorOf={(row) => row.key}
+						anchorAliasOf={() => undefined}
+						restoreAnchor={() => false}
+						deferEarlier
+						earlier={false}
+						growing
+						onEarlier={() => {}}
+						toEndLabel="Scroll to the end"
+					/>
+				</div>,
+			);
+			await page.loaded();
+		};
+		await draw([1]);
+		const row = document.querySelector('[data-row-key="answer"]')!;
+		const marks = () =>
+			[...row.querySelectorAll("[data-code-snippet]")].map((snippet) => snippet.hasAttribute("data-split-code"));
+		assert.deepEqual(marks(), [false]);
+		assert.ok(!row.hasAttribute("data-split-code"));
+		await draw([33, 65, 1]);
+		assert.deepEqual(marks(), [true, true, false]);
+		assert.ok(row.hasAttribute("data-split-code"));
+		assert.equal(getComputedStyle(row).willChange, "opacity");
+		await draw([33]);
+		assert.deepEqual(marks(), [true]);
+		assert.ok(row.hasAttribute("data-split-code"), "one left");
+		await draw([1]);
+		assert.deepEqual(marks(), [false]);
+		assert.ok(!row.hasAttribute("data-split-code"), "the last one fits again");
 	});
 
 	it("keeps a streaming answer in the same layer through commit and a change of size", async (t) => {

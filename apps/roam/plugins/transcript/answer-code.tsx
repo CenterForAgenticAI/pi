@@ -9,6 +9,26 @@ import { use, useLayoutEffect, useMemo, useRef, useState } from "react";
 import styles from "./answer-code.module.css";
 import { CodeTokenizerContext, colorAhead, PIECE_LINES } from "./code-ahead.ts";
 import { GrowingCode } from "./code-growing.ts";
+import { LayeredRowsContext } from "./list/layered-rows.ts";
+
+/** How many code blocks in pieces each row has. */
+const splitBlocks = new WeakMap<Element, number>();
+/** The rows whose count changed in this commit. */
+const counted = new Set<Element>();
+
+/**
+ * Counts `by` more such blocks in `row`, which says so itself once the commit is through, before it paints: the messages
+ * drawn in the same commit read their heights, and each write between two has the page laid out once more.
+ */
+function countSplit(row: Element, by: 1 | -1): void {
+	splitBlocks.set(row, (splitBlocks.get(row) ?? 0) + by);
+	if (counted.size === 0)
+		queueMicrotask(() => {
+			for (const each of counted) each.toggleAttribute("data-split-code", splitBlocks.get(each)! > 0);
+			counted.clear();
+		});
+	counted.add(row);
+}
 
 /** Elanor's `CodeBlock`, colored ahead of the reader, and as it is written. */
 export function AnswerCodeBlock({ code, language }: MarkdownCodeBlockProps) {
@@ -16,6 +36,15 @@ export function AnswerCodeBlock({ code, language }: MarkdownCodeBlockProps) {
 	const tokenizer = use(CodeTokenizerContext);
 	const root = useRef<HTMLDivElement>(null);
 	const pieces = useMemo(() => piecesOf(code), [code]);
+	const split = use(LayeredRowsContext) !== undefined && pieces.length > 1;
+	// A row can have several such blocks. Its layer stays until the last goes, including as
+	// parts of a long answer give up their elements far from the reader.
+	useLayoutEffect(() => {
+		const row = split ? root.current!.closest("[data-row-key]") : null;
+		if (row === null) return;
+		countSplit(row, 1);
+		return () => countSplit(row, -1);
+	}, [split]);
 	// A code this saw being written keeps what was written into its pieces: React draws them empty from then on.
 	const [grows, setGrows] = useState(false);
 	if (growing && !grows && language !== null && tokenizer !== undefined) setGrows(true);
@@ -40,6 +69,7 @@ export function AnswerCodeBlock({ code, language }: MarkdownCodeBlockProps) {
 			actions={<CopyButton value={code} />}
 			className={styles.block}
 			data-reveal="with-next"
+			data-split-code={split ? "" : undefined}
 			fade
 			ref={root}
 		>

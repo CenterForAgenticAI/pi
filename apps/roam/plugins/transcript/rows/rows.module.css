@@ -244,11 +244,18 @@
 	tab-size: 2;
 }
 
-.answer :is(th, td) {
+.answer th,
+.answer td {
 	overflow-wrap: normal;
 }
 
-.answer :is(p, h1, h2, h3, h4, h5, h6) {
+.answer p,
+.answer h1,
+.answer h2,
+.answer h3,
+.answer h4,
+.answer h5,
+.answer h6 {
 	text-wrap: wrap;
 }
 
@@ -361,12 +368,14 @@
 }
 
 /* Every icon at the row's size: Copy's sit inside spans of their own, out of reach of the icon button's own sizing. */
-:is(.answerActions, .messageActions) svg {
+.answerActions svg,
+.messageActions svg {
 	inline-size: var(--semantic-dimension-size-icon);
 	block-size: var(--semantic-dimension-size-icon);
 }
 
-:is(.answerActions, .messageActions) > * {
+.answerActions > *,
+.messageActions > * {
 	inline-size: auto;
 	block-size: auto;
 	min-inline-size: var(--semantic-dimension-size-small);
@@ -379,7 +388,8 @@
 /* Elanor's 60%: dimmed, still read as live (its disabled 40%, which a disabled one keeps, reads as off). By color, not
  * by opacity, and without Elanor's fill and its place while nothing touches it: each would be a layer in Safari, and
  * hundreds of answers have a foot. */
-:is(.answerActions, .messageActions) > :not(:disabled, :hover, :focus-visible, :active) {
+.answerActions > :not(:disabled, :hover, :focus-visible, :active),
+.messageActions > :not(:disabled, :hover, :focus-visible, :active) {
 	position: static;
 	isolation: auto;
 	color: color-mix(
@@ -389,7 +399,8 @@
 	);
 }
 
-:is(.answerActions, .messageActions) > :not(:disabled, :hover, :focus-visible, :active)::before {
+.answerActions > :not(:disabled, :hover, :focus-visible, :active)::before,
+.messageActions > :not(:disabled, :hover, :focus-visible, :active)::before {
 	content: none;
 }
 
@@ -415,7 +426,8 @@
 		margin-block-end: calc((var(--semantic-dimension-size-x-large) - var(--semantic-dimension-size-small)) / 2);
 	}
 
-	:is(.answerActions, .messageActions) > * {
+	.answerActions > *,
+	.messageActions > * {
 		box-sizing: content-box;
 		margin: calc((var(--semantic-dimension-size-x-large) - var(--semantic-dimension-size-small)) / -2)
 			calc(var(--action-gap) / -2);

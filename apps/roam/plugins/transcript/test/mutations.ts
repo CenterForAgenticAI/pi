@@ -475,9 +475,9 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "on a touch screen the answer's actions stand side by side",
 		file: `${T}/rows/rows.module.css`,
-		find: "\t:is(.answerActions, .messageActions) > * {\n\t\tbox-sizing: content-box;",
+		find: "\t.answerActions > *,\n\t.messageActions > * {\n\t\tbox-sizing: content-box;",
 		replace:
-			"\t.answerActions.answerActions > * + * {\n\t\tmargin-inline-start: -30px;\n\t}\n\n\t:is(.answerActions, .messageActions) > * {\n\t\tbox-sizing: content-box;",
+			"\t.answerActions.answerActions > * + * {\n\t\tmargin-inline-start: -30px;\n\t}\n\n\t.answerActions > *,\n\t.messageActions > * {\n\t\tbox-sizing: content-box;",
 		tests: PAGE,
 		fails: "Copy and Quote overlap",
 	},

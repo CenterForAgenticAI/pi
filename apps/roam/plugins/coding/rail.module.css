@@ -10,7 +10,7 @@
 	padding-inline: var(--rail-inset, 0px);
 	/* A row's content starts its depth's indent in (the row's padding, not its block's: its fill spans the whole width),
 	 * one icon and its gap per level, so a child's lead or name starts under its parent's name. Resolved on each row
-	 * (`:is(.line, .quiet)` below): `--rail-depth` is its block's (rail-sections.tsx `Nested`). */
+	 * (`.line, .quiet` below): `--rail-depth` is its block's (rail-sections.tsx `Nested`). */
 	--rail-step: calc(var(--semantic-dimension-size-icon) + var(--semantic-dimension-space-control-gap-large));
 	/* Space separating a labelled group (Pinned, Global) from the tree's rows. */
 	--rail-group-gap: calc(var(--semantic-dimension-space-gap-small) + var(--semantic-dimension-space-gap-x-small));
@@ -726,7 +726,8 @@
 
 /* A row's and a note's content start at their depth's indent (`.rail`'s `--rail-step` per level of `--rail-depth`):
  * their own padding, so their fills span the rail's whole width. */
-:is(.line, .quiet) {
+.line,
+.quiet {
 	padding-inline-start: calc(var(--rail-row-start) + var(--rail-depth, 0) * var(--rail-step, 0px));
 }
 

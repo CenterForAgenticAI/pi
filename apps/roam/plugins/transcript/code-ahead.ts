@@ -159,8 +159,8 @@ export class CodeAhead {
 	#speed = 0;
 	/** Something moved since the last look, or is left to do. */
 	#stale = false;
-	/** Code came in this task. */
-	#came = false;
+	/** The code that came in this task. */
+	readonly #came: (readonly [HTMLElement, string])[] = [];
 	#awake = false;
 
 	constructor(scroller: HTMLElement | null, tokenizer: CodeTokenizer) {
@@ -191,14 +191,14 @@ export class CodeAhead {
 			near: undefined,
 		};
 		this.#keep(element, block);
-		this.awaits(element, language);
-		// Once all of this commit is drawn and placed, still before the frame paints.
-		if (!this.#came)
+		// Once all of this commit is drawn and placed, still before the frame paints: a write before then would have the page
+		// laid out again for whoever reads a height in the commit.
+		if (this.#came.length === 0)
 			queueMicrotask(() => {
-				this.#came = false;
+				for (const [each, its] of this.#came.splice(0)) if (this.#blocks.has(each)) this.awaits(each, its);
 				this.#look();
 			});
-		this.#came = true;
+		this.#came.push([element, language]);
 		return () => this.#drop(element, block);
 	}
 

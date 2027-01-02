@@ -22,10 +22,6 @@
 	padding-block-start: var(--title-row-block-size, 0px);
 }
 
-.root[data-title-row] > * {
-	--app-region: initial;
-}
-
 /* Measure the minimum usable band independently of its placement and tab count. The 200px floor grows with
    enlarged controls (five large control widths). Keep it out of flow, extending toward the non-scrolling edges. */
 .bandMinimum {
@@ -188,4 +184,13 @@
 	pointer-events: none;
 	position: fixed;
 	z-index: 1000;
+}
+
+/* What lies in the layout, by name (`.root` above takes the region for the row): a `*` is tried on all there is in the
+ * panes. */
+.root[data-title-row] > .split,
+.root[data-title-row] > .group,
+.root[data-title-row] > .bandMinimum,
+.root[data-title-row] > .ghost {
+	--app-region: initial;
 }

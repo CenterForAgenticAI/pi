@@ -49,10 +49,12 @@ import {
 } from "../app.ts";
 import { thingsPageFacet } from "../things/page-registries.ts";
 import { pageEngines } from "./engines.ts";
+import { nameFilters } from "./filter-bar-rules.ts";
 import { NoRoot } from "./no-root.tsx";
 import { PageErrorCollector, sendOnHost } from "./page-errors.ts";
 import { type ConnectionFeed, pageFacet } from "./page-facet.ts";
 import { pagePluginReports } from "./page-plugins.ts";
+import { unscopeProse } from "./prose-rules.ts";
 import { QuietReports } from "./quiet-reports.ts";
 import { SignedOut } from "./signed-out.tsx";
 import { TooOld } from "./too-old.tsx";
@@ -94,6 +96,9 @@ const root = ReactDomClient.createRoot(document.getElementById("root")!, {
 		ERRORS.forward(error);
 	},
 });
+
+unscopeProse(document.styleSheets);
+nameFilters(document.styleSheets);
 
 // One provider shares the engine instances and their loaded libraries across plugins.
 const ENGINES = pageEngines();

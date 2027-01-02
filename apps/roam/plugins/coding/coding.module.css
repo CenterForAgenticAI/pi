@@ -25,7 +25,8 @@
 
 /* The rows' fills and the search field leave room for focus rings inside the scroller. Their content and the
  * desktop footer share the same columns, with extra padding at the start. */
-:is(.sidebar, .drawer) {
+.sidebar,
+.drawer {
 	--rail-inset: var(--semantic-dimension-space-padding-medium);
 	--rail-row-end: var(--semantic-dimension-space-control-padding-inline-small);
 	--rail-row-start: calc(var(--rail-row-end) + var(--semantic-dimension-space-padding-small));

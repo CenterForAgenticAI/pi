@@ -329,6 +329,8 @@ describe("code being written", () => {
 		growing.end();
 		// Code that is all there alike.
 		const stop = colorAhead(element, ["a kea"], "x", tokenizer);
+		// Before the frame paints.
+		await Promise.resolve();
 		assert.equal(element.dataset.colors, "coming");
 		stop();
 		assert.equal(element.dataset.colors, undefined);
