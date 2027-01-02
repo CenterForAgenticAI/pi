@@ -78,7 +78,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "where the browser keeps no row, the fallback puts the reader's row back at rest",
 		file: `${T}/list/plain-list.tsx`,
-		find: "if (top !== undefined) write(top);",
+		find: "if (top !== undefined) write(Math.round(top));",
 		replace: "",
 		tests: PAGE,
 		fails: "the first visible row kept its place",
@@ -1019,6 +1019,22 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "now === anchor",
 		tests: [`${T}/test/reader-in-answer.test.tsx`],
 		fails: "stays as the answer is committed",
+	},
+	{
+		rule: "a reader of a growing answer goes back to their row as the page moves the list's pane",
+		file: `${T}/list/plain-list.tsx`,
+		find: "if (back !== undefined) write(back);",
+		replace: "",
+		tests: [`${T}/test/reader-in-answer.test.tsx`],
+		fails: "stays as a pane opens beside it",
+	},
+	{
+		rule: "a place the chrome put back is the reader's before the column lets go of its end",
+		file: `${T}/list/plain-list.tsx`,
+		find: 'if (s.owner.kind === "restore" && element.dataset.capped !== undefined) return;',
+		replace: "",
+		tests: [`${T}/test/reader-in-answer.test.tsx`],
+		fails: "stays as the chrome lets go of a place it put back",
 	},
 	{
 		rule: "a finger that moved is no tap: a quick flick's glide holds the writes",

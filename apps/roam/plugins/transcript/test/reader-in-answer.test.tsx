@@ -93,6 +93,31 @@ describe("a reader inside the answer being written", () => {
 		assert.equal(topOf("a:1"), before);
 	});
 
+	// Where no run is known to go on, the position is written at each growth, and WebKit cuts off its fraction.
+	for (const growing of [true, false])
+		it(`drifts by no pixel over two hundred lines of a broken height (${growing ? "a run on" : "no run known"})`, async (t) => {
+			const draw = await safariList(t);
+			await draw({ key: "a:1", anchor: "a:1", height: 2000 }, growing);
+			const scroller = scrollerOf();
+			const position = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+			Object.defineProperty(scroller, "scrollTop", {
+				get: () => position.get!.call(scroller),
+				set: (top: number) => position.set!.call(scroller, Math.trunc(top)),
+			});
+			scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -600 }));
+			scroller.scrollTop = -600;
+			await quiet();
+			const exact = () => document.querySelector('[data-row-key="a:1"]')!.getBoundingClientRect().top;
+			const before = exact();
+			const answer = document.querySelector<HTMLElement>('[data-row-key="a:1"] > div')!;
+			for (let n = 1; n <= 200; n++) {
+				answer.style.height = `${2000 + n * 23.3}px`;
+				await frames(1);
+			}
+			await quiet();
+			assert.ok(Math.abs(exact() - before) <= 1, `off by ${exact() - before} px`);
+		});
+
 	it("stays under a finger that rests, where the chrome has just put the list back", async (t) => {
 		const draw = await safariList(t);
 		await draw({ key: "a:1", anchor: "a:1", height: 2000 }, true);
@@ -163,5 +188,54 @@ describe("a reader inside the answer being written", () => {
 		answer.append(document.createElement("i"));
 		await frames(1);
 		assert.equal(topOf("r1"), before, "as a block is written anew");
+	});
+
+	// The layout moves the pane's element as another opens beside it, and a moved element's position is 0: in the column held at
+	// its end that read as the reader's own scroll down to it.
+	it("stays as a pane opens beside it, which moves the list in the page", async (t) => {
+		const draw = await safariList(t);
+		await draw({ key: "a:1", anchor: "a:1", height: 2000 }, true);
+		const scroller = scrollerOf();
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -600 }));
+		scroller.scrollTop = -600;
+		await quiet();
+		await draw({ key: "a:1", anchor: "a:1", height: 2600 }, true);
+		await quiet();
+		const before = topOf("a:1");
+		const view = scroller.parentElement!;
+		const home = view.parentElement!;
+		const pane = document.createElement("div");
+		pane.style.cssText = "display: flex; flex-direction: column; height: 400px; width: 500px";
+		home.append(pane);
+		t.after(() => home.append(view));
+		pane.append(view);
+		await quiet();
+		assert.equal(topOf("a:1"), before);
+	});
+
+	it("stays as the chrome lets go of a place it put back beside an answer that grew on", async (t) => {
+		const draw = await safariList(t);
+		await draw({ key: "a:1", anchor: "a:1", height: 2000 }, true);
+		const scroller = scrollerOf();
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -600 }));
+		scroller.scrollTop = -600;
+		await quiet();
+		await draw({ key: "a:1", anchor: "a:1", height: 2900 }, true);
+		await quiet();
+		const before = topOf("a:1");
+		const at = scroller.scrollTop;
+		scroller.dataset.restoring = "";
+		await frames(2);
+		scroller.scrollTop = at;
+		await frames(3);
+		// More of it comes before the chrome lets go, which puts them back once more (`scrollers.ts`).
+		await draw({ key: "a:1", anchor: "a:1", height: 3100 }, true);
+		scroller.scrollTop += topOf("a:1") - before;
+		await frames(2);
+		const held = scroller.dataset.capped !== undefined;
+		delete scroller.dataset.restoring;
+		await quiet();
+		assert.ok(held, "the end he left stays held meanwhile");
+		assert.equal(topOf("a:1"), before);
 	});
 });
