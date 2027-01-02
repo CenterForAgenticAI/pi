@@ -1,4 +1,4 @@
-// Count the animations and touch targets in a long transcript in Chromium. A code block's six scroll
+// Count the layers, animations and touch targets in a long transcript in Chromium. A code block's six scroll
 // timelines used to outlive its trip through the viewport, even if its code never overflowed.
 
 // roam-test: plugins test/plugins/transcript-probe
@@ -6,8 +6,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, PHONE } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, ids, PHONE } from "@earendil-works/pi-roam/v1/testing";
+import { componentPage } from "@earendil-works/pi-roam/v1/testing/component";
 import { waitFor } from "@testing-library/dom";
+import { PlainList } from "../list/plain-list.tsx";
 import { transcriptPage } from "./transcript-page.tsx";
 
 describe("the transcript's edge fades", () => {
@@ -24,7 +26,7 @@ describe("the transcript's edge fades", () => {
 		);
 		assert.ok(box.getAnimations().length > 0, "Elanor's own scroll timelines");
 		assert.ok(
-			document.querySelector("[data-transcript-fades], [data-transcript-fade]") === null,
+			document.querySelector("[data-transcript-fades], [data-transcript-fade], [data-layered]") === null,
 			"neither the mark nor a fade of the transcript's own",
 		);
 	});
@@ -88,17 +90,201 @@ describe("the transcript's edge fades", () => {
 				);
 			}
 
-			// Leave these wide scrollers behind, then return to them.
+			// Leave these wide scrollers behind. The reader still moving, a change of
+			// which blocks fade waits, even if the blocks have crossed the observer's edge.
+			list.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
 			list.dispatchEvent(new WheelEvent("wheel", { deltaY: -5000 }));
+			const scrolled = performance.now();
 			list.scrollTop -= list.clientHeight * 4;
+			await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+			assert.ok(wide.getAnimations().length > 0 && table.getAnimations().length > 0, "no switches while moving");
+			const switches: number[] = [];
+			let firstSwitch: number | undefined;
+			const switched = new MutationObserver((changes) => {
+				firstSwitch ??= performance.now();
+				switches.push(changes.length);
+			});
+			for (const box of [wide, table])
+				switched.observe(box, { attributes: true, attributeFilter: ["data-transcript-fade"] });
+			t.after(() => switched.disconnect());
+			window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "mouse" }));
 			await waitFor(() => {
 				assert.ok(answer.getBoundingClientRect().top > list.getBoundingClientRect().bottom + list.clientHeight);
 				assert.equal(wide.getAnimations().length + table.getAnimations().length, 0, "both fades stopped");
 			});
+			assert.deepEqual(switches, [1, 1], "the code and table stopped fading separately");
+			assert.ok(firstSwitch !== undefined && firstSwitch - scrolled >= 350, "a short pause is not rest");
 			list.scrollTop = list.scrollHeight;
 			await waitFor(() => {
 				assert.ok(wide.getAnimations().length > 0 && table.getAnimations().length > 0, "both fades back");
 			});
 		});
 	}
+});
+
+describe("the transcript's row layers", () => {
+	for (const viewport of [DESKTOP, PHONE]) {
+		it(`in WebKit leaves no loose rows, keeps focused and selected rows intact, and wakes the rest on a ${viewport.phone ? "phone" : "desktop"}`, async (t) => {
+			const supports = CSS.supports.bind(CSS);
+			t.mock.method(CSS, "supports", (key: string, value?: string) =>
+				value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
+			);
+			const page = await componentPage({ builtIns: [], viewport });
+			page.render(
+				<div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+					<PlainList
+						rows={Array.from({ length: 30 }, (_, i) => ({ key: i === 0 ? "edge" : String(i) }))}
+						renderRow={({ key }) => (
+							<div style={{ height: 284, userSelect: "text" }}>
+								Message {key}
+								{key === "19" ? <button type="button">Focus</button> : null}
+							</div>
+						)}
+						anchorOf={(row) => row.key}
+						anchorAliasOf={() => undefined}
+						restoreAnchor={() => false}
+						settled={(row) => row.key !== "29"}
+						mayRest={(row) => row.key !== "3"}
+						ownLayer={(row) => row.key === "17"}
+						deferEarlier={false}
+						earlier={false}
+						growing={true}
+						onEarlier={() => {}}
+						toEndLabel="Scroll to the end"
+					/>
+				</div>,
+			);
+			await page.loaded();
+			const list = document.querySelector<HTMLElement>("[data-transcript-scroller]")!;
+			const rows = [...list.querySelectorAll<HTMLElement>("[data-row-key]")];
+			assert.equal(rows.length, 30);
+			const layer = (node: Element) => getComputedStyle(node).willChange === "transform";
+			assert.ok(layer(list.firstElementChild!), "the column has its own layer");
+			assert.ok(layer(rows[0]!), "the edge has its own layer");
+			for (const row of rows.slice(1)) assert.ok(layer(row.parentElement!), "even a growing row lies in a layer");
+			const spare = (row: HTMLElement) => row.hasAttribute("data-spare");
+			const far = rows[2]!;
+			await waitFor(() => assert.ok(spare(far), "the far row gave up its elements"), { timeout: 5000 });
+			assert.equal(far.textContent, "Message 2", "still searchable");
+			assert.equal(far.childElementCount, 0);
+			assert.ok(!spare(rows[3]!), "a settled row that must keep its state");
+			assert.equal(rows[17]!.parentElement!.childElementCount, 1, "the large block starts alone");
+			const height = list.scrollHeight;
+			const button = rows[19]!.querySelector("button")!;
+			button.focus({ preventScroll: true });
+			assert.ok(document.activeElement === button, "button focused before the scroll");
+			const selection = document.getSelection()!;
+			t.after(() => selection.removeAllRanges());
+			const start = rows[22]!.firstElementChild!;
+			const end = rows[25]!.firstElementChild!;
+			selection.setBaseAndExtent(start, 0, end, end.childNodes.length);
+			const selected = selection.toString();
+			assert.ok(selected.includes("Message 22") && selected.includes("Message 25"), selected);
+			const held = rows.slice(22, 26).map((row) => [row.firstElementChild, row.parentElement, layer(row)]);
+			const kept = rows[20]!.firstElementChild;
+			assert.ok(kept !== null, "row seven views away still awake");
+			list.dispatchEvent(new PointerEvent("pointerdown", { pointerType: "mouse" }));
+			far.scrollIntoView({ block: "start" });
+			await waitFor(() => assert.equal(far.firstElementChild?.textContent, "Message 2"), { timeout: 5000 });
+			assert.ok(kept === rows[20]!.firstElementChild, "what the throw passed stays laid out");
+			window.dispatchEvent(new PointerEvent("pointerup", { pointerType: "mouse" }));
+			await waitFor(() => assert.ok(spare(rows[20]!), "other rows let go behind the reader"), { timeout: 5000 });
+			await waitFor(() => assert.ok(!spare(rows[14]!), "eight views below the new place, ready again"), {
+				timeout: 5000,
+			});
+			assert.equal(list.scrollHeight, height, "no height change through either swap");
+			assert.ok(document.activeElement === button, "button still focused");
+			assert.equal(getComputedStyle(rows[19]!).overflow, "visible", "the focus ring is never clipped");
+			assert.equal(selection.toString(), selected);
+			for (const [i, row] of rows.slice(22, 26).entries()) {
+				assert.ok(row.firstElementChild === held[i]![0], "the selected contents stayed mounted");
+				assert.ok(row.parentElement === held[i]![1], "the selected row kept its layer");
+				assert.equal(layer(row), held[i]![2]);
+			}
+			assert.ok(!spare(rows[29]!), "never put away the live row");
+			selection.selectAllChildren(list.firstElementChild!);
+			await waitFor(() => assert.ok(!rows.some(spare), "Select all has all the real rows to copy"), {
+				timeout: 5000,
+			});
+			selection.removeAllRanges();
+			await waitFor(() => assert.ok(spare(rows[20]!)), { timeout: 5000 });
+			// A terminal and the composer's suggestions consume Tab, without moving focus.
+			button.addEventListener("keydown", (event) => event.preventDefault(), { once: true });
+			button.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+			assert.ok(spare(rows[20]!), "a consumed Tab left the rows alone");
+			list.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+			assert.ok(!rows.some(spare), "Tab can reach the controls in document order");
+		});
+	}
+
+	it("keeps a streaming answer in the same layer through commit and a change of size", async (t) => {
+		const supports = CSS.supports.bind(CSS);
+		t.mock.method(CSS, "supports", (key: string, value?: string) =>
+			value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
+		);
+		const { show, page, reader, probe } = await transcriptPage(
+			{ name: "Layers", viewport: DESKTOP },
+			async () => ({}),
+		);
+		const writer = await probe();
+		await writer.seed({ from: reader, count: 12 }, context);
+		await writer.say({ from: reader, text: "What moved?" }, context);
+		const code = `const long = '${"x".repeat(160)}';`;
+		const answer = {
+			text: ["~~~ts", ...Array(65).fill(code), "~~~"].join("\n"),
+			startedAt: ids.epochMs(777),
+			deltas: 1,
+		};
+		await writer.stream({ ...answer, commit: false }, context);
+		show();
+		await page.loaded();
+		const list = document.querySelector<HTMLElement>("[data-transcript-scroller]")!;
+		const live = '[data-row-key="a:777"]';
+		await waitFor(() => assert.ok(list.querySelector(live) !== null, "answer here"), { timeout: 5000 });
+		const last = list.querySelector<HTMLElement>(live)!;
+		const layer = last.parentElement!;
+		assert.ok(last.querySelector('[data-transcript-answer="note"]') !== null, "answer being written");
+		assert.equal(getComputedStyle(layer).willChange, "transform");
+		assert.equal(last.dataset.scrollAnchor, "a:777");
+		await writer.stream(answer, context);
+		await waitFor(() => assert.match(last.dataset.scrollAnchor!, /^entry:/, "committed"), {
+			timeout: 5000,
+		});
+		assert.ok(list.querySelector(live) === last, "the live row stayed mounted");
+		assert.ok(last.parentElement === layer, "the committed row kept its layer");
+		const snippet = last.querySelector<HTMLElement>("[data-code-snippet]")!;
+		const viewport = snippet.querySelector<HTMLElement>("[data-fade]")!;
+		const pre = viewport.querySelector("pre")!;
+		const pieces = [...pre.querySelectorAll("[data-code-piece]")];
+		assert.equal(pieces.length, 3);
+		assert.ok(pieces.every((piece) => getComputedStyle(piece).willChange === "transform"));
+		const height = snippet.offsetHeight;
+		await waitFor(() => assert.ok(viewport.hasAttribute("data-transcript-fade")), { timeout: 5000 });
+		assert.equal(getComputedStyle(viewport).maskImage, "none", "no mask on the tall scroller");
+		const rim = getComputedStyle(snippet, "::before");
+		assert.ok(Number.parseFloat(rim.height) > 0);
+		assert.equal(rim.borderTopLeftRadius, rim.height, "round upper corner");
+		assert.equal(getComputedStyle(snippet, "::after").borderBottomRightRadius, rim.height, "round lower corner");
+		assert.equal(getComputedStyle(snippet).clipPath, "none", "the button's target remains whole");
+		assert.equal(getComputedStyle(pre, "::before").position, "sticky", "fade stays at the edge");
+		// In the first and last few pixels of a sideways scroll, the fade
+		// must be at the edge, not over the first or last letters.
+		const edges = () => {
+			const style = getComputedStyle(pre);
+			assert.equal(getComputedStyle(pre, "::before").marginLeft, `-${style.paddingLeft}`, "left fade");
+			assert.equal(getComputedStyle(pre, "::after").marginRight, `-${style.paddingRight}`, "right fade");
+		};
+		edges();
+		snippet.dir = "rtl";
+		edges();
+		snippet.removeAttribute("dir");
+		assert.ok(viewport.scrollWidth > viewport.clientWidth);
+		viewport.scrollLeft = 100;
+		assert.equal(viewport.scrollLeft, 100, "still scrolls horizontally");
+		assert.equal(snippet.offsetHeight, height);
+		last.style.minHeight = "2100px";
+		last.style.paddingBlockEnd = "0";
+		assert.equal(getComputedStyle(layer).willChange, "transform");
+		assert.equal(getComputedStyle(last).overflow, "visible", "room for focus when a plugin takes away padding");
+	});
 });

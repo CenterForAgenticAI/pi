@@ -2,13 +2,55 @@
 // Each fade runs six scroll animations even when there is no overflow. In Safari a word added to
 // the last answer then costs work for every block the reader has passed.
 
+// A reader can turn the wheel again just after the first short pause.
+const quiet = 350;
+
 /** In WebKit, watch the scrolling blocks and tell the list when inline code gives way to chips. */
-export function watchRowEffects(root: HTMLElement, codeRemoved: () => void): (() => void) | undefined {
+export function watchRowEffects(root: HTMLElement, codeRemoved: () => void, moving: () => boolean) {
 	// The same WebKit font as the list checks. Only WebKit needs the saving. In Chromium 140
 	// switching fades during a scroll with a selection can crash the renderer. Leave both the
 	// animations and their masks alone elsewhere: the CSS override depends on this mark.
 	if (!CSS.supports("font", "-apple-system-body")) return undefined;
 	root.setAttribute("data-transcript-fades", "");
+
+	// Starting or stopping a block's mask and its six animations can hold up a flick in Safari.
+	// Keep only the switches still needed at rest, not every scroller the reader passed over.
+	const pending = new Map<Element, boolean>();
+	let until = 0;
+	let timer = 0 as ReturnType<typeof setTimeout> | 0;
+	let frame = 0;
+	function fade(box: Element, on: boolean): void {
+		if (box.hasAttribute("data-transcript-fade") === on) pending.delete(box);
+		else if (!pending.size && !moving() && performance.now() >= until)
+			box.toggleAttribute("data-transcript-fade", on);
+		else {
+			pending.set(box, on);
+			settled();
+		}
+	}
+
+	// Six animations for one fade. Don't restart a whole screenful together.
+	function settled() {
+		if (!pending.size || timer || frame || moving()) return;
+		const wait = until - performance.now();
+		if (wait > 0)
+			timer = setTimeout(() => {
+				timer = 0;
+				settled();
+			}, wait);
+		else
+			frame = requestAnimationFrame(() => {
+				frame = 0;
+				if (!moving() && performance.now() >= until) {
+					for (const [box, on] of pending) {
+						pending.delete(box);
+						box.toggleAttribute("data-transcript-fade", on);
+						break;
+					}
+				}
+				settled();
+			});
+	}
 
 	// Both the viewport and what fills it can change width (a pane resized, a line still being written).
 	// Take all the measurements before changing a style.
@@ -18,13 +60,13 @@ export function watchRowEffects(root: HTMLElement, codeRemoved: () => void): (()
 			const box = target.closest("[data-fade]");
 			if (box !== null && !wide.has(box)) wide.set(box, box.scrollWidth > box.clientWidth);
 		}
-		for (const [box, overflowing] of wide) box.toggleAttribute("data-transcript-fade", overflowing);
+		for (const [box, overflowing] of wide) fade(box, overflowing);
 	});
 
 	function leave(box: Element): void {
 		sizes.unobserve(box);
 		if (box.firstElementChild !== null) sizes.unobserve(box.firstElementChild);
-		box.removeAttribute("data-transcript-fade");
+		fade(box, false);
 	}
 
 	const near = new IntersectionObserver(
@@ -49,6 +91,7 @@ export function watchRowEffects(root: HTMLElement, codeRemoved: () => void): (()
 	function forget(box: Element): void {
 		near.unobserve(box);
 		leave(box);
+		pending.delete(box);
 	}
 
 	const changes = new MutationObserver((records) => {
@@ -64,11 +107,19 @@ export function watchRowEffects(root: HTMLElement, codeRemoved: () => void): (()
 	});
 	blocks(root, watch);
 	changes.observe(root, { subtree: true, childList: true });
-	return () => {
-		changes.disconnect();
-		near.disconnect();
-		sizes.disconnect();
-		root.removeAttribute("data-transcript-fades");
+	return {
+		scrolled() {
+			until = performance.now() + quiet;
+		},
+		settled,
+		stop() {
+			clearTimeout(timer);
+			cancelAnimationFrame(frame);
+			changes.disconnect();
+			near.disconnect();
+			sizes.disconnect();
+			root.removeAttribute("data-transcript-fades");
+		},
 	};
 }
 

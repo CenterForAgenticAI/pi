@@ -487,16 +487,23 @@ than 30 rows are left above the drawn ones, so a fast flick finds it there. In S
 anchoring: before 27 it has none, and from 27 on it keeps no row while a flick glides, and a finger caught on a glide, of
 which the page hears nothing, puts back the position from before it, which threw the reader up by every step drawn above.
 Safari also drops a scroll position written while its scroll moves (iOS stops the fling; macOS draws it for a frame and goes on
-from where it was): there no row is skipped, the browser's anchoring is off on the scroller, and it
-stands on the side that doesn't change (`list/edges.ts`): on its end (`flex-direction: column-reverse`, its scroll
-position 0 at the end and negative above) while nothing grows there, so rows coming or changing above the reader (an
-earlier page, rows drawn again, a message folding) move nothing, with no write, also during a flick; on its top while a
-run goes on and until the last letter of its text shows and the answer's foot is drawn (`growing`), so the answer
-growing below the reader moves nothing. Rows above wait for rest, except when an upward wheel keeps asking at the
-loaded top for 700 ms. There, once the rubber band is over and the scroll is still at zero, the list draws up to 30 rows
-and scrolls by how far the reader's row moved (`scrollBy`, so WebKit sends its scrolling thread the difference, not
-an old absolute position). A finger never takes this step. A text that starts to appear outside a run doesn't turn the
-list (`written-in.tsx`).
+from where it was). The browser's anchoring is off on the scroller. Instead the list stands on its end
+(`flex-direction: column-reverse`, zero at the end, negative above; `list/edges.ts`). An earlier page or a
+message folding above the reader moves nothing, even mid-flick. During a run, until the last letter shows
+and the answer's foot is drawn (`growing`), a reader leaving the end holds that end. If new lines below
+move the reader's row up by 20 px, the list takes 20 px off the column's lower margin: the row stays
+put and the new lines are reachable at positive positions. It subtracts the reader's own scroll from
+the measurement. The column keeps its natural height: a newly drawn card above can still fold before
+the next frame. The list tells Back the new end in pixels (`data-scroll-end` on a list marked
+`data-follows-end`); zero alone needn't mean the reader wants to follow. The margin goes at rest at
+the end, or at rest after the run. There is no scroll write to draw history under a finger.
+
+Where the browser needs the fallback but cannot actually scroll past zero (`scrollsPastZero`), the list
+turns to stand on its top while a run goes on. Rows above wait for rest, except when an upward wheel
+keeps asking at the loaded top for 700 ms. There, once the rubber band is over and the scroll is still at
+zero, the list draws up to 30 rows and scrolls by how far the reader's row moved (`scrollBy`, so WebKit
+sends its scrolling thread the difference, not an old absolute position). A finger never takes this step.
+A text that starts to appear outside a run doesn't turn the list (`written-in.tsx`).
 A finger's scroll rests there at its `scrollend`, which waits also for a finger that caught the glide. A trackpad's
 rests after the last wheel or scroll event and two quiet frames, never while pulled past the top or just because it
 bounced back (`list/gesture.ts`). The list turns at rest, a flex container on both sides (`data-turns`: a changed
@@ -514,6 +521,28 @@ what it paints more than the clip margin outside its box (a finger target hangin
 a tool card drawn in a row has to keep in mind. The top edge is always drawn: while rows above the drawn ones wait, it
 says there is more (`list/rows-above.ts`), and its going would move a reader at the top, where no scroll position is
 left to keep them by.
+
+**Drawing inside a row.** In Safari, on phones too, the list asks WebKit to paint short groups of rows as
+separate layers. It paints one of those whole as soon as the first pixel is needed. A long layer gets tiles
+instead, and a flick can outrun them. Even a single loose row can put the whole scroller back on tiles, so
+the column, its groups, the top edge and even rows being written all have a layer. WebKit stops looking
+for loose rows after 200 children, so the groups come in bundles. The same row keeps its parents as
+history arrives. If a group grows too tall its rows get separate layers, without moving them in the DOM
+or changing layers under a selection (`list/row-groups.ts`, `list/layered-rows.ts`). Nothing clips the
+buttons' touch targets or focus rings. A `position: fixed` inside a layer counts from it, not the window
+(`will-change: transform`). For a popup, put the trigger in the row and the popup outside it with
+`Menu.Portal` or `Popover.Portal` from `/v1/web` ([page.md](page.md), "Commands and keys").
+
+A settled row the transcript marks safe to set aside (`mayRest`), far from the reader, keeps its measured
+height and searchable text but lets go of its elements. Not a tool card or gap, nor a row with focus,
+a selection, an open fold or a block scrolled sideways. The list puts the elements back ahead of the
+reader and keeps them through the flick. At rest it keeps ten views ready on either side. A selection
+or a Tab that moves focus brings the elements back too. The list sets the height **before** the elements
+go and keeps it through their return until the scroll rests. Even one shorter layout can move the reader.
+
+Changes to the edge fades of wide code, tables and formulas wait for 350 ms of quiet after a scroll,
+then take effect one per frame (`row-effects.ts`). A long code block has a layer for each piece;
+its corners and edge fades are narrow strips, not a mask the height of the whole block.
 
 **Components** (the transcript's tokens, `/v1/web/transcript`, swappable one by one):
 - `Transcript { session, conversation, revealEntry?, onShown?, onQuote? }`: the rows only. No Read: it says so. The reader's own
