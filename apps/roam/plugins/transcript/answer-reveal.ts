@@ -13,6 +13,7 @@
 // change: one passed is done with and never looked at again.
 
 import { type RefObject, useLayoutEffect, useSyncExternalStore } from "react";
+import { TAPS } from "./taps.ts";
 
 /** Elanor's highlights, whose looks are in its stylesheet: the hidden rest, then the fade's steps. */
 const HIDDEN = "elanor-reveal-hidden";
@@ -257,6 +258,11 @@ export class AnswerReveal {
 
 	readonly #tick = (now: number): void => {
 		this.#frame = 0;
+		// A letter can bring a button with it.
+		if (TAPS.underWay) {
+			this.#frame = requestAnimationFrame(this.#tick);
+			return;
+		}
 		const elapsed = Math.min(Math.max(now - this.#last, 0), LONGEST_FRAME);
 		this.#last = now;
 		if (this.#atOnce) this.#catchUp();

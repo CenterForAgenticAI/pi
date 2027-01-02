@@ -48,6 +48,7 @@ import {
 import { flushSync } from "react-dom";
 import column from "../column.module.css";
 import { watchRowEffects } from "../row-effects.ts";
+import { TAPS } from "../taps.ts";
 import { endTop, fromEnd, reversed, scrollsPastZero, startTop } from "./edges.ts";
 import { listenToReader, ScrollGesture, SETTLE_MS } from "./gesture.ts";
 import { type Glide, glideToEnd, tokenMs } from "./glide.ts";
@@ -518,7 +519,8 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 					!earlierWanted(false)
 				)
 					return;
-				if (s.stockAfter > performance.now()) schedule();
+				if (TAPS.underWay) TAPS.after(schedule);
+				else if (s.stockAfter > performance.now()) schedule();
 				else if (s.from > 1) {
 					// A wheel step can take the list from its end without moving a pixel.
 					// No scroll event has read the reader's row then.
@@ -1013,10 +1015,11 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 			);
 			const stopLayers = layers?.attach(
 				element,
-				() => moving() || s.owner.kind === "restore" || s.owner.kind === "reveal",
+				() => moving() || TAPS.underWay || s.owner.kind === "restore" || s.owner.kind === "reveal",
 			);
-			const gesture = new ScrollGesture(
-				settled,
+			const gesture: ScrollGesture = new ScrollGesture(
+				// Rows drawn as the finger lifts would take its click, out of view too.
+				() => TAPS.after(() => gesture.active || settled()),
 				// WebKit can stand still past the top while the rubber band holds it there.
 				() => element.scrollTop !== s.lastTop || (s.fallback && element.scrollTop < startTop(element)),
 				{
@@ -1030,6 +1033,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 				s.fallback && "onscrollend" in element,
 			);
 			s.gesture = gesture;
+			const stopTaps = TAPS.follow();
 			s.lastTop = element.scrollTop;
 			// The first look: no change.
 			s.lastHeight = element.scrollHeight;
@@ -1130,6 +1134,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 				s.effects = undefined;
 				stopLayers?.();
 				unlisten();
+				stopTaps();
 				gesture.dispose();
 				s.gesture = undefined;
 				cancelAnimationFrame(s.revealFrame);

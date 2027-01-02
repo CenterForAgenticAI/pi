@@ -19,6 +19,7 @@ import {
 import type { UsageLedger } from "./conversation-figures.ts";
 import { LiveStore, type Schedule } from "./live-store.ts";
 import type { Gap } from "./rows.ts";
+import { TAPS } from "./taps.ts";
 
 /** The parts of a feed the model uses (Read's): its view, one object for the reference's life, and two methods. */
 export type FeedRef = {
@@ -156,15 +157,17 @@ export class ConversationModel {
 		if (this.#state !== "ready" || this.#earlier !== "more") return;
 		this.#earlier = "loading";
 		this.#notify();
-		void run((ctx) => this.#transcript.loadEarlier(ctx).catch(cancelDeniedPage)).then((loaded) => {
-			if (loaded.kind === "done") {
-				this.#take(loaded.value === undefined ? this.#items : this.#current(loaded.value.items), "more");
-				return;
-			}
-			this.#earlier = "failed";
-			this.#notify();
-			reportError("transcript: earlier entries", loaded.error);
-		});
+		void run((ctx) => this.#transcript.loadEarlier(ctx).catch(cancelDeniedPage)).then((loaded) =>
+			TAPS.after(() => {
+				if (loaded.kind === "done") {
+					this.#take(loaded.value === undefined ? this.#items : this.#current(loaded.value.items), "more");
+					return;
+				}
+				this.#earlier = "failed";
+				this.#notify();
+				reportError("transcript: earlier entries", loaded.error);
+			}),
+		);
 	}
 
 	/** Loads the earlier page again through `run` after its load failed (the reader's Retry). */
@@ -214,21 +217,23 @@ export class ConversationModel {
 		// One pass over the items per gap asked for: a gap loading or failed is found in the map first.
 		if (this.#gaps.has(gap) || !this.#items.includes(gap)) return;
 		this.#gaps.set(gap, "loading");
-		void run((ctx) => this.#transcript.fillGap(gap, ctx).catch(cancelDeniedPage)).then((filled) => {
-			if (filled.kind === "done") {
-				this.#gaps.delete(gap);
-				if (filled.value !== undefined) this.#take(this.#current(filled.value.items), this.#earlier);
-				return;
-			}
-			// A gap no longer shown records no failure: no row waits for its Retry.
-			if (!this.#items.includes(gap)) {
-				this.#gaps.delete(gap);
-				return;
-			}
-			this.#gaps.set(gap, "failed");
-			this.#notify();
-			reportError("transcript: a gap's entries", filled.error);
-		});
+		void run((ctx) => this.#transcript.fillGap(gap, ctx).catch(cancelDeniedPage)).then((filled) =>
+			TAPS.after(() => {
+				if (filled.kind === "done") {
+					this.#gaps.delete(gap);
+					if (filled.value !== undefined) this.#take(this.#current(filled.value.items), this.#earlier);
+					return;
+				}
+				// A gap no longer shown records no failure: no row waits for its Retry.
+				if (!this.#items.includes(gap)) {
+					this.#gaps.delete(gap);
+					return;
+				}
+				this.#gaps.set(gap, "failed");
+				this.#notify();
+				reportError("transcript: a gap's entries", filled.error);
+			}),
+		);
 	}
 
 	/** Loads `gap` again through `run` after its load failed (the reader's Retry). */
@@ -273,9 +278,12 @@ export class ConversationModel {
 			// A failed value shows as failed (the rows held are no longer current); the watch keeps listening, and its
 			// next value is current again.
 			handle.start(async (call) => {
-				if (abort.signal.aborted) return;
-				if (call.kind === "value") this.#merge(call.value);
-				else this.#fail(call.error);
+				const take = () => {
+					if (abort.signal.aborted) return;
+					if (call.kind === "value") this.#merge(call.value);
+					else this.#fail(call.error);
+				};
+				TAPS.after(take);
 			});
 		});
 	}

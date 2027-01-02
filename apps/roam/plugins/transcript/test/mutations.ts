@@ -847,7 +847,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1789: a gap gone from the items while its load is out records no failure",
 		file: `${T}/conversation-model.ts`,
-		find: 'if (!this.#items.includes(gap)) {\n\t\t\t\tthis.#gaps.delete(gap);\n\t\t\t\treturn;\n\t\t\t}\n\t\t\tthis.#gaps.set(gap, "failed");',
+		find: 'if (!this.#items.includes(gap)) {\n\t\t\t\t\tthis.#gaps.delete(gap);\n\t\t\t\t\treturn;\n\t\t\t\t}\n\t\t\t\tthis.#gaps.set(gap, "failed");',
 		replace: 'this.#gaps.set(gap, "failed");',
 		tests: [`${T}/test/conversation-model.test.ts`],
 		fails: "no failure kept for a gap no longer shown",

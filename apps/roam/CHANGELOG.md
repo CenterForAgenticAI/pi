@@ -420,3 +420,4 @@
 - Fixed a conversation going to its end while it stood behind another tab of its pane: it keeps your place
 - Fixed code in a conversation showing without its colours for a moment as a page opens
 - Fixed part of the stutter in Safari and the Mac app while you throw a long conversation with much code: the browser asked rules about other parts of the page of each word of code it put in or took out
+- Fixed some taps doing nothing on an iPhone or iPad while an answer is written: on a button, a conversation in the drawer, Stop

@@ -5,6 +5,7 @@
 // alone.
 
 import type { LiveState } from "@earendil-works/pi-roam/v1/web";
+import { TAPS } from "./taps.ts";
 
 /** A tool slot as `pi.live` publishes it, as far as cards read it. */
 export type LiveSlot = NonNullable<LiveState["tools"]>[number];
@@ -57,10 +58,14 @@ export type SliceKey = keyof LiveSlices | `slot:${string}` | `nested:${string}`;
 /** Runs `flush` at the next frame; the returned function cancels it. */
 export type Schedule = (flush: () => void) => () => void;
 
-/** The page's frames (`requestAnimationFrame`): a hidden page flushes when it shows again. */
+/** The page's frames, none while a finger taps (`taps.ts`): a hidden page flushes when it shows again. */
 export const FRAMES: Schedule = (flush) => {
-	const frame = requestAnimationFrame(flush);
-	return () => cancelAnimationFrame(frame);
+	let wanted = true;
+	const frame = requestAnimationFrame(() => TAPS.after(() => wanted && flush()));
+	return () => {
+		wanted = false;
+		cancelAnimationFrame(frame);
+	};
 };
 
 const NO_SLOTS: ReadonlyMap<string, LiveSlot> = new Map();

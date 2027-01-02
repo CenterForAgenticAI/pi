@@ -15,9 +15,10 @@
 /*
  * A part being written in (`answer-reveal.ts`), Elanor's Text reveal rules for it: what shows whole or with its next
  * letter (a code block's ground, a list's marker, a picture) waits unseen and fades in as the letters get there.
+ * Never at 0: iOS drops a tap while something with a button in it stops being transparent (`taps.ts`).
  */
 .markdown > [data-revealing] :is([data-reveal="whole"], [data-reveal="with-next"]):not([data-reveal-shown]) {
-	opacity: 0;
+	opacity: 0.001;
 }
 
 .markdown > [data-revealing] tr[data-reveal="whole"]:not([data-reveal-shown]) {
@@ -31,6 +32,6 @@
 
 @keyframes arrive {
 	from {
-		opacity: 0;
+		opacity: 0.001;
 	}
 }

@@ -573,6 +573,12 @@ Changes to the edge fades of wide code, tables and formulas wait for 350 ms of q
 then take effect one per frame (`row-effects.ts`). A long code block has a layer for each piece;
 its corners and edge fades are narrow strips, not a mask the height of the whole block.
 
+**A tap while an answer is written** (`taps.ts`): iOS sends no click where something that can be pressed was drawn, or stopped
+being transparent, between the finger's touch and its click, anywhere in the page, out of view too. Each code block's Copy
+button was one. While a still finger is down, whatever is under it (a drawer's backdrop, the text), the conversation draws
+nothing it is sent, no older rows and no far ones. It goes on with the click, 0.2 s after a lift that brings none, or after
+half a second with a finger that stays. What draws controls by itself (a timer, a hold's answer) asks `TAPS.after`.
+
 **Components** (the transcript's tokens, `/v1/web/transcript`, swappable one by one):
 - `Transcript { session, conversation, revealEntry?, onShown?, onQuote? }`: the rows only. No Read: it says so. The reader's own
   queued messages (with Send) have Edit and Cancel (`rows/live-rows.tsx` `OwnQueued`): small dimmed icons under the
