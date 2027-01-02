@@ -9,14 +9,15 @@
 import { reportError } from "@earendil-works/pi-roam/v1";
 
 /**
- * A finger down for longer may no longer tap, and the writing goes on. Over 400 ms: iOS has a click wait for a timer that
- * the touch started and that is shorter.
+ * A finger down for longer may no longer tap, and the writing goes on. Over 400 ms: iOS has the click wait for every timer
+ * of up to 400 ms that began while the page heard the `touchstart`, the `mouseover` or the `mousemove`, and drops it where
+ * that timer draws something. So none may begin there.
  */
 const LONGEST_TAP_MS = 500;
 /** Lifted, a finger that tapped something is heard of again within this time (its click 40 ms in the middle, 95 at most). */
 const LIFTED_MS = 200;
-/** Once iOS says with a `mouseover` that it is at the tap, the click may take longer (once 446 ms in all). */
-const CLICK_MS = 400;
+/** Once iOS said with a `mouseover` that it is at the tap, the click may take this much longer (once 446 ms in all). */
+const CLICK_MS = 250;
 /** A finger that moved this many pixels scrolls or drags. */
 const STILL_PX = 10;
 
@@ -25,6 +26,8 @@ class Taps {
 	#followers = 0;
 	#from: { readonly x: number; readonly y: number } | undefined;
 	#timer: ReturnType<typeof setTimeout> | undefined;
+	/** The finger lifted and iOS is at its tap: the click comes. */
+	#clicks = false;
 	#waiting: (() => void)[] = [];
 	/** Since when something waits. */
 	#since = 0;
@@ -57,6 +60,7 @@ class Taps {
 	readonly #over = (): void => {
 		clearTimeout(this.#timer);
 		this.#from = undefined;
+		this.#clicks = false;
 		const waiting = this.#waiting;
 		this.#waiting = [];
 		// Each for itself: another conversation's may wait here too.
@@ -68,10 +72,15 @@ class Taps {
 			}
 	};
 
-	#wait(ms: number): void {
+	#wait(ms: number, then = this.#over): void {
 		clearTimeout(this.#timer);
-		this.#timer = setTimeout(this.#over, ms);
+		this.#timer = setTimeout(then, ms);
 	}
+
+	readonly #lifted = (): void => {
+		if (this.#clicks) this.#wait(CLICK_MS);
+		else this.#over();
+	};
 
 	readonly #heard: readonly (readonly [string, (event: Event) => void])[] = [
 		[
@@ -82,6 +91,7 @@ class Taps {
 				// Tap after tap and no click: what waited since an earlier one comes, if at the cost of this one.
 				if (this.#waiting.length > 0 && performance.now() - this.#since > LONGEST_TAP_MS) return this.#over();
 				this.#from = { x: touches[0]!.clientX, y: touches[0]!.clientY };
+				this.#clicks = false;
 				this.#wait(LONGEST_TAP_MS);
 			},
 		],
@@ -93,8 +103,13 @@ class Taps {
 				if (Math.hypot(touch.clientX - this.#from.x, touch.clientY - this.#from.y) > STILL_PX) this.#over();
 			},
 		],
-		["touchend", () => this.#from !== undefined && this.#wait(LIFTED_MS)],
-		["mouseover", () => this.#from !== undefined && this.#wait(CLICK_MS)],
+		["touchend", () => this.#from !== undefined && this.#wait(LIFTED_MS, this.#lifted)],
+		[
+			"mouseover",
+			() => {
+				this.#clicks = this.#from !== undefined;
+			},
+		],
 		["touchcancel", this.#over],
 		// Once everyone has heard it.
 		["click", () => this.#from !== undefined && this.#wait(0)],

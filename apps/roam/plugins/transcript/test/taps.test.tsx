@@ -87,6 +87,38 @@ describe("a tap while an answer is written, in WebKit on a phone", () => {
 			await waitFor(() => assert.ok(controls() > before));
 		});
 
+	// iOS has the click wait for a timer of up to 400 ms that began in one of these, and drops it where that timer draws.
+	it("begins no timer a click would wait for, as the page hears the finger and the mouse of its tap", async (t) => {
+		const { button, finger, code, before } = await writing(t);
+		const text = [...document.querySelectorAll("[data-transcript-scroller] p")].at(-1)!;
+		let hearing = "";
+		const begun: string[] = [];
+		const begin = window.setTimeout.bind(window);
+		t.mock.method(window, "setTimeout", (run: () => void, ms = 0, ...rest: unknown[]) => {
+			if (hearing !== "" && ms <= 400) begun.push(`${hearing}: ${ms} ms`);
+			return begin(run, ms, ...rest);
+		});
+		const hears = (type: string, send: () => void) => {
+			hearing = type;
+			send();
+			hearing = "";
+		};
+		for (const target of [button, text]) {
+			hears("touchstart", () => finger("touchstart", target));
+			await wait(60);
+			finger("touchend", target);
+			for (const type of ["mouseover", "mousemove"])
+				hears(type, () => target.dispatchEvent(new MouseEvent(type, { bubbles: true })));
+			if (target === text) await code();
+			await wait(20);
+			if (target === button) target.dispatchEvent(new MouseEvent("click", { bubbles: true }));
+			await wait(20);
+		}
+		assert.deepEqual(begun, []);
+		// That click never came: the writing goes on by the timer of the lift.
+		await waitFor(() => assert.ok(controls() > before));
+	});
+
 	it("goes on soon after a finger that lifts and taps nothing", async (t) => {
 		const { finger, code, before } = await writing(t);
 		const text = [...document.querySelectorAll("[data-transcript-scroller] p")].at(-1)!;
