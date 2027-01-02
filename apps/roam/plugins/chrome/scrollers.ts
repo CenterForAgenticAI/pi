@@ -8,22 +8,29 @@
 //
 // A scroller at its end is kept as at its end (`atEnd`): a list that grew meanwhile is put at its new end. Otherwise it
 // is put back by its first drawn row carrying a `data-scroll-anchor` key, at that row's offset, however the rows above it
-// measure now. While no such row is drawn it carries `data-scroll-wanted` (the key), and a list loading in pages loads
-// until it is in and answers `data-scroll-wanted-at`. It carries `data-restoring` meanwhile, so a list placing itself
-// (the transcript, following its end) tells that scroll from its own.
+// measure now. While no such row is drawn, or too little above it, it carries `data-scroll-wanted` (the key of the first
+// it showed), and a list loading in pages loads until that is in and answers `data-scroll-wanted-at`. It carries
+// `data-restoring` meanwhile, so a list placing itself (the transcript, following its end) tells that scroll from its own.
 
 import { EntryRecord, type EntryStorage } from "./entry-positions.ts";
 import { chromePlugin } from "./plugin.ts";
-import { type Aim, PERSON, restore, type Waiting } from "./restore.ts";
+import { type Aim, type Held, PERSON, QUIET_MS, restore, type Waiting } from "./restore.ts";
 
 /** An element's place below the main area: per element from the main area down, its tag, class and index among both. */
 export type Place = readonly (readonly [tag: string, className: string, index: number])[];
 
 /**
  * A row a scroller is put back by: its `data-scroll-anchor` key, and its top's distance below the scroller's top edge
- * (less than 0: it starts above it).
+ * (less than 0: it starts above it). One that starts above it also has what stood at the edge inside it (`within`).
  */
-export type ScrollAnchor = readonly [key: string, offset: number];
+export type ScrollAnchor = readonly [key: string, offset: number, within?: readonly Within[]];
+
+/**
+ * A step from a row down to the paragraph at the scroller's top edge: which of its parent's children, its tag, and its
+ * top's distance below the edge. What is above it in a long row may measure otherwise once drawn anew: an answer
+ * finished meanwhile, a page at another width.
+ */
+export type Within = readonly [index: number, tag: string, offset: number];
 
 /**
  * A scroller kept: its place, its position, whether it was at its content's end, and the rows with a
@@ -47,6 +54,12 @@ export function scrollerRecord(storage: EntryStorage | undefined): EntryRecord<r
 
 /** Within this many pixels of its content's end, a scroller is at its end (a transcript's own measure). */
 const AT_END = 4;
+
+/**
+ * How long a list is held at its reader's row (`restore`): its rows come from a server, one answer of a slow one after
+ * another, and once he is there, what he missed may still come in below him, or above.
+ */
+const ROWS: Held = { quiet: 3000, settled: QUIET_MS, most: 3000 };
 
 /** The scrollers inside `main`: the ones the page scrolled, and the restore of an entry's. */
 export class Scrollers {
@@ -211,17 +224,19 @@ export class Scrollers {
 			// the restore's scroll from its own by the mark, and a restore to its end (`"end"`), which it follows anyway,
 			// from one to a place it must stay at (page.md, "Back keeps your own scrollers too").
 			element.dataset.restoring = kept[3] ? "end" : "";
-			const restored = restore(element, aim, () => {
+			const first = kept[4][0];
+			const ended = () => {
 				this.#waiting.delete(element);
 				delete element.dataset.scrollWanted;
 				this.#watch();
-			});
+			};
+			const restored = restore(element, aim, ended, first === undefined ? undefined : ROWS);
 			if (restored.kind === "waiting") {
 				this.#waiting.set(element, { restore: restored, kept });
-				// None of its rows drawn: a list that draws only some of its rows (a virtual list) brings the first in and
-				// says where it lies (page.md, "A list keeps its reader's row").
-				const first = kept[4][0];
-				if (first !== undefined && !aim().final) element.dataset.scrollWanted = first[0];
+				// The first row it showed, asked for while it is put back: a list that draws only some of its rows (a virtual
+				// list) brings it in and says where it lies (page.md, "A list keeps its reader's row"), and goes on answering to
+				// it where it gets another name (an answer that ended while the reader was away).
+				if (first !== undefined) element.dataset.scrollWanted = first[0];
 			} else this.#unmarkAtFrame(element);
 			return false;
 		});
@@ -312,9 +327,46 @@ function anchorsShown(scroller: HTMLElement): readonly ScrollAnchor[] {
 	const anchors: ScrollAnchor[] = [];
 	for (const row of scroller.querySelectorAll<HTMLElement>("[data-scroll-anchor]")) {
 		const { top, bottom: end } = row.getBoundingClientRect();
-		if (end > view && top < bottom) anchors.push([row.dataset.scrollAnchor!, top - view]);
+		if (end <= view || top >= bottom) continue;
+		const within = top < view ? withinAt(row, view) : [];
+		anchors.push(
+			within.length === 0
+				? [row.dataset.scrollAnchor!, top - view]
+				: [row.dataset.scrollAnchor!, top - view, within],
+		);
 	}
 	return anchors;
+}
+
+/** The steps from `row` down to what is at `view`, a place on the page inside it. */
+function withinAt(row: Element, view: number): readonly Within[] {
+	const steps: Within[] = [];
+	for (let at: Element | undefined = row; at !== undefined && !TEXT.has(at.tagName); ) {
+		const children: readonly Element[] = [...at.children];
+		const index = children.findIndex((child) => child.getBoundingClientRect().bottom > view);
+		const child = children[index];
+		const top = child?.getBoundingClientRect().top;
+		if (child === undefined || top === undefined || getComputedStyle(child).display.startsWith("inline")) break;
+		steps.push([index, child.tagName, top - view]);
+		// It begins below the edge: nothing inside it stands there.
+		at = top < view ? child : undefined;
+	}
+	return steps;
+}
+
+/** What holds running text, as Markdown draws it: what is inside it is no place of its own. */
+const TEXT: ReadonlySet<string> = new Set(["P", "PRE", "H1", "H2", "H3", "H4", "H5", "H6", "TR"]);
+
+/** How far `row` and what it holds lie below where `anchor` had them: by the innermost of its steps found again. */
+function shiftOf(row: Element, [, offset, within = []]: ScrollAnchor, view: number): number {
+	let at = row;
+	let was = offset;
+	for (const [index, tag, top] of within) {
+		const child = at.children[index];
+		if (child === undefined || child.tagName !== tag || child.getBoundingClientRect().height === 0) break;
+		[at, was] = [child, top];
+	}
+	return at.getBoundingClientRect().top - view - was;
 }
 
 /**
@@ -331,10 +383,10 @@ function aimOf(scroller: HTMLElement, kept: KeptScroller): () => Aim {
 		final: anchors.length === 0,
 	};
 	return () => {
-		for (const [key, offset] of anchors) {
-			const row = scroller.querySelector(`[data-scroll-anchor="${CSS.escape(key)}"]`);
+		for (const anchor of anchors) {
+			const row = rowOf(scroller, anchor[0]);
 			if (row === null) continue;
-			const shift = row.getBoundingClientRect().top - viewTop(scroller) - offset;
+			const shift = shiftOf(row, anchor, viewTop(scroller));
 			return { position: [scroller.scrollTop + shift, left], final: true };
 		}
 		// The list's answer: a number of its own writing, for the row the chrome asked for (`find`).
@@ -342,6 +394,15 @@ function aimOf(scroller: HTMLElement, kept: KeptScroller): () => Aim {
 		if (scroller.dataset.scrollWantedAt === undefined || !Number.isFinite(at)) return pixels;
 		return { position: [at - anchors[0]![1], left], final: false };
 	};
+}
+
+/**
+ * The row of `scroller` with the `data-scroll-anchor` `key`, where it is drawn: also by a name it had before, which the
+ * transcript's list puts on an empty element filling the row while that is asked for (`data-scroll-wanted`).
+ */
+function rowOf(scroller: HTMLElement, key: string): Element | null {
+	const named = scroller.querySelector(`[data-scroll-anchor="${CSS.escape(key)}"]`);
+	return named?.matches('[aria-hidden="true"]:empty') ? named.parentElement : named;
 }
 
 /** Where `scroller`'s viewport starts on the page: its content's top edge inside its border. */
@@ -366,9 +427,11 @@ function readKept(value: unknown): readonly KeptScroller[] | undefined {
 			return undefined;
 		const anchors: ScrollAnchor[] = [];
 		for (const row of rows as unknown[]) {
-			if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== "string" || !Number.isFinite(row[1]))
+			if (!Array.isArray(row) || row.length > 3 || typeof row[0] !== "string" || !Number.isFinite(row[1]))
 				return undefined;
-			anchors.push([row[0], row[1] as number]);
+			const within = row.length === 3 ? readWithin(row[2]) : [];
+			if (within === undefined) return undefined;
+			anchors.push(within.length === 0 ? [row[0], row[1] as number] : [row[0], row[1] as number, within]);
 		}
 		const read: [string, string, number][] = [];
 		for (const step of place as unknown[]) {
@@ -380,4 +443,17 @@ function readKept(value: unknown): readonly KeptScroller[] | undefined {
 		kept.push([read, top as number, left as number, end, anchors]);
 	}
 	return kept;
+}
+
+/** A stored row's steps (none for anything broken). */
+function readWithin(value: unknown): readonly Within[] | undefined {
+	if (!Array.isArray(value)) return undefined;
+	const within: Within[] = [];
+	for (const step of value as unknown[]) {
+		if (!Array.isArray(step) || step.length !== 3) return undefined;
+		const [index, tag, offset] = step as unknown[];
+		if (!Number.isInteger(index) || typeof tag !== "string" || !Number.isFinite(offset)) return undefined;
+		within.push([index as number, tag, offset as number]);
+	}
+	return within;
 }
