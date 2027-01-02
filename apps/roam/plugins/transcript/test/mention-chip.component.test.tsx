@@ -78,6 +78,46 @@ describe("a mention's chip", () => {
 		);
 	});
 
+	// WebKit gives every box here a layer that is positioned, clips or has an icon that clips: an answer full of paths had
+	// over forty. A person's message keeps the type's own chip: published plugins look into it (`published-plugins.test.tsx`).
+	it("in an answer is one box, its icon and its words, nothing the browser gives a layer", async () => {
+		const { page, session, reader, show, card, probe } = await opened();
+		const writes = await written(page, session);
+		await writes.input({ author: reader, ...sent([card]) }, context);
+		await (await probe()).stream({ text: "`@Card` is done.", deltas: 1 }, context);
+		show();
+		const chip = await present('[data-transcript-answer="final"] [data-mention-open]');
+		assert.equal(chip.querySelectorAll("*").length, 3, "an icon, its path, the words");
+		assert.equal(chip.textContent, "Card");
+		for (const box of [chip, ...chip.children]) {
+			const { position, overflow, clipPath, opacity } = getComputedStyle(box);
+			assert.deepEqual(
+				{ position, overflow, clipPath, opacity },
+				{ position: "static", overflow: "visible", clipPath: "none", opacity: "1" },
+				box.tagName,
+			);
+		}
+		assert.equal(getComputedStyle(chip, "::after").content, "none");
+		// A bound in percent, and Safari leaves the icon out of what a table's column needs for the chip.
+		assert.equal(getComputedStyle(chip.querySelector("svg")!).maxInlineSize, "none");
+	});
+
+	it("in an answer's table ends in an ellipsis where its column is narrower than its words", async () => {
+		const { page, session, reader, show, card, probe } = await opened();
+		const writes = await written(page, session);
+		await writes.input({ author: reader, ...sent([card]) }, context);
+		const words = "A cell that takes all the room there is beside it. ".repeat(6);
+		const rows = [`| ${"One | ".repeat(9)}`, `| ${"--- | ".repeat(9)}`, `| \`@Card\` | ${`${words} | `.repeat(8)}`];
+		await (await probe()).stream({ text: rows.join("\n"), deltas: 1 }, context);
+		show();
+		const chip = await present("[data-transcript-answer] td [data-mention-open]");
+		const label = chip.lastElementChild as HTMLElement;
+		assert.ok(label.scrollWidth > label.clientWidth, `cut: ${label.scrollWidth} in ${label.clientWidth} px`);
+		const { overflowX, textOverflow } = getComputedStyle(label);
+		assert.deepEqual([overflowX, textOverflow], ["clip", "ellipsis"]);
+		assert.ok(label.getBoundingClientRect().right <= chip.getBoundingClientRect().right);
+	});
+
 	// Astra, ERNDL-1496 review round 1 (must 11): `> ` and a chip stored a mention but drew plain quoted words.
 	it("typed after `> ` and sent shows as its chip in the quote", async () => {
 		const { page, show } = await opened();

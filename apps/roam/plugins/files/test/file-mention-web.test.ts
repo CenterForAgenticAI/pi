@@ -493,14 +493,14 @@ describe("a path an answer wrote", { skip: BROWSER_SKIP }, () => {
 				await browser.wait(`document.querySelectorAll(${JSON.stringify(CHIPS)}).length === 2`);
 				assert.deepEqual(
 					await browser.evaluate<string[]>(
-						`[...document.querySelectorAll(${JSON.stringify(CHIPS)})].map((chip) => chip.querySelector('[data-file-chip="said"]').textContent)`,
+						`[...document.querySelectorAll(${JSON.stringify(CHIPS)})].map((chip) => chip.textContent)`,
 					),
-					["@src/app.ts:1", "@gone.txt"],
+					["src/app.ts:1", "gone.txt"],
 					"the code spans' paths; a link and a path in prose stay words",
 				);
 				const chips = '[data-transcript-answer="final"] [data-mention-open="pi.files.file"]';
 				await browser.evaluate(
-					`[...document.querySelectorAll(${JSON.stringify(chips)})].find((chip) => chip.querySelector('[data-file-chip="said"]').textContent === "@gone.txt").click()`,
+					`[...document.querySelectorAll(${JSON.stringify(chips)})].find((chip) => chip.textContent === "gone.txt").click()`,
 				);
 				// Nothing named gone.txt in the session's folder or below: said in a popover at the chip, the chip as it was.
 				await browser.wait(`document.querySelector("[data-path-none]")?.textContent.includes("gone.txt") === true`);
