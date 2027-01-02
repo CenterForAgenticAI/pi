@@ -722,6 +722,28 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 	}, [gestured, write]);
 
 	/**
+	 * The same while the reader's scroll still runs on, the finger off: something below got shorter than they are from the
+	 * end, and the browser left them at the very start. That it cut them off shows by where they were, which is no place
+	 * any more. By the difference, as WebKit's scrolling thread may be a step further on. Whether it did.
+	 */
+	const uncutMoving = useCallback(() => {
+		const element = scroller.current;
+		const s = state.current;
+		if (element === null || !s.fallback || !reversed(element) || s.owner.kind !== "place") return false;
+		if (!gestured() || s.gesture?.pressed === true || element.dataset.restoring !== undefined) return false;
+		const start = startTop(element);
+		const was = s.lastTop - s.lastStart;
+		if (was < 1 || s.lastTop > start - 1 || element.scrollTop - start >= 1) return false;
+		const top = keptAt(element, s.kept, names);
+		if (top === undefined) return false;
+		element.scrollBy(0, Math.round(top - element.scrollTop));
+		s.programmatic = element.scrollTop;
+		s.lastTop = element.scrollTop;
+		sawHeights(element, s);
+		return true;
+	}, [gestured, names]);
+
+	/**
 	 * Hold the end a reader left. Let the new lines overflow and keep them reachable at positive
 	 * positions. Only at rest at the end or after the run let the column go back to ending at zero.
 	 */
@@ -746,13 +768,17 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 			uncut();
 			const scale = element.offsetWidth / rect.width;
 			// At the chat's start the browser itself moves the position down where what is below got shorter, and the
-			// rows stay where they are: none of it is the reader's way.
+			// rows stay where they are: none of it is the reader's way. Only a pull past the top is, by more than the pixel
+			// WebKit's whole numbers can be beyond a start with a fraction.
 			const start = startTop(element);
-			const cut = element.scrollTop < start - 0.5 ? 0 : Math.max(0, start - Math.max(s.lastTop, s.lastStart));
-			s.lastTop += cut;
+			const cut = element.scrollTop < start - 1 ? 0 : Math.max(0, start - Math.max(s.lastTop, s.lastStart));
+			const by = (row.element.getBoundingClientRect().top - rect.top - row.top) * scale;
+			// At rest all of it is the browser's: what the row moved by on screen is exact, and the positions are whole
+			// numbers of two layouts, where something may fold in one and the answer grow in the next.
+			const atRest = cut > 0 && !gestured();
+			s.lastTop = atRest ? element.scrollTop : s.lastTop + cut;
 			s.lastStart = start;
-			const moved =
-				(row.element.getBoundingClientRect().top - rect.top - row.top) * scale + element.scrollTop - s.lastTop;
+			const moved = by + element.scrollTop - s.lastTop;
 			if (!capped || Math.abs(moved) >= 0.5) {
 				if (s.both) {
 					// Keep the column at its natural height: a just-drawn card above can
@@ -934,15 +960,17 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 				if (back !== undefined) write(back);
 			}
 			s.width = width;
+			// Before the turn below, which would count the browser's cut as where the reader was.
+			const putBack = uncutMoving();
 			// A row can change size outside a render of the list (a picture arrives).
 			// A place the chrome or a message put the reader at: its end is held from the first line that comes.
 			if (s.both && s.owner.kind === "place" && (latest.current.growing || element.dataset.capped !== undefined))
 				turn();
 			if (s.owner.kind === "end") pin();
-			else keepRow();
+			else if (!putBack) keepRow();
 			sawHeights(element, s);
 		});
-	}, [gestured, keepRow, names, pin, turn, write]);
+	}, [gestured, keepRow, names, pin, turn, uncutMoving, write]);
 	useEffect(() => () => observer?.disconnect(), [observer]);
 	// Unmounted, nothing of the list waits: a queued frame would keep the list's callbacks, and through `latest` the props
 	// and what they close over (after an apply, the code of the generation the list was rendered by).
@@ -1171,7 +1199,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 		const element = scroller.current;
 		const s = state.current;
 		if (element === null) return;
-		if (uncut()) return;
+		if (uncut() || uncutMoving()) return;
 		// During the two frames after a finger's scrollend, a block swap can still slip
 		// the list up. It is not a new flick: neither wait for another end nor leave this one.
 		const afterEnd = s.owner.kind === "end" && s.gesture?.confirmingEnd;

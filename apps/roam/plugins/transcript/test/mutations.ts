@@ -123,7 +123,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "following, a resize (a viewport made smaller, a row grown) pins the end before the frame paints",
 		file: `${T}/list/plain-list.tsx`,
-		find: '\t\t\tif (s.owner.kind === "end") pin();\n\t\t\telse keepRow();\n\t\t\tsawHeights(element, s);\n\t\t});',
+		find: '\t\t\tif (s.owner.kind === "end") pin();\n\t\t\telse if (!putBack) keepRow();\n\t\t\tsawHeights(element, s);\n\t\t});',
 		replace: "\t\t\tkeepRow();\n\t\t\tsawHeights(element, s);\n\t\t});",
 		tests: PAGE,
 		fails: "frames short of the end",
@@ -1003,6 +1003,22 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: "",
 		tests: [`${T}/test/plain-list.test.tsx`],
 		fails: "still at the end",
+	},
+	{
+		rule: "at the very top a whole number past a start with a fraction is no pull past it",
+		file: `${T}/list/plain-list.tsx`,
+		find: "element.scrollTop < start - 1 ? 0",
+		replace: "element.scrollTop < start - 0.5 ? 0",
+		tests: [`${T}/test/growing-edge.test.tsx`],
+		fails: "leaves a reader at the very top",
+	},
+	{
+		rule: "near the top something getting shorter below moves nobody whose scroll still runs on",
+		file: `${T}/list/plain-list.tsx`,
+		find: "if (uncut() || uncutMoving()) return;",
+		replace: "if (uncut()) return;",
+		tests: [`${T}/test/plain-list.test.tsx`],
+		fails: "gets shorter, right after their scroll",
 	},
 	{
 		rule: "turning for a run puts back what the run's first layout moved",

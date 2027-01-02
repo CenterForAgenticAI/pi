@@ -151,4 +151,59 @@ describe("history above a growing answer", () => {
 		move(60);
 		await waitFor(() => assert.ok(!away(), "the next End reached its old target"), { timeout: 3000 });
 	});
+
+	// WebKit tells whole pixels: up to one past a start that has a fraction, which is no pull past the top.
+	it("leaves a reader at the very top where they are as something below folds while the answer grows", async (t) => {
+		const page = await componentPage({ builtIns: [] });
+		const supports = CSS.supports.bind(CSS);
+		t.mock.method(CSS, "supports", (key: string, value?: string) =>
+			value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
+		);
+		const scroll = Element.prototype.scrollTo;
+		t.mock.method(Element.prototype, "scrollTo", function (this: Element, x: number, y: number) {
+			if (y === 1 && getComputedStyle(this).flexDirection === "column-reverse")
+				Object.defineProperty(this, "scrollTop", { value: 1 });
+			else scroll.call(this, x, y);
+		});
+		const rows = [{ key: "edge" }, ...Array.from({ length: 8 }, (_, i) => ({ key: String(i) })), { key: "answer" }];
+		page.render(
+			<div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+				<PlainList
+					rows={rows}
+					renderRow={({ key }) => (
+						<div id={`row-${key}`} style={{ height: key === "answer" ? 900 : 100 }}>
+							{key}
+						</div>
+					)}
+					anchorOf={(row) => row.key}
+					anchorAliasOf={() => undefined}
+					restoreAnchor={() => false}
+					deferEarlier={false}
+					earlier={false}
+					growing
+					onEarlier={() => {}}
+					toEndLabel="Scroll to the end"
+				/>
+			</div>,
+		);
+		await page.loaded();
+		const scroller = document.querySelector<HTMLElement>("[data-transcript-scroller]")!;
+		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -3000 }));
+		scroller.scrollTop = -9999;
+		await new Promise((done) => setTimeout(done, 700));
+		// As WebKit tells the top where the start is at .4: Chromium has no such start to scroll to.
+		const natural = Object.getOwnPropertyDescriptor(Element.prototype, "scrollTop")!;
+		Object.defineProperty(scroller, "scrollTop", {
+			get: () => startTop(scroller) - 0.6,
+			set: (value: number) => natural.set!.call(scroller, value),
+		});
+		const first = document.getElementById("row-0")!;
+		const before = first.getBoundingClientRect().top;
+		for (const height of [815, 730, 645]) {
+			document.getElementById("row-answer")!.style.height = `${height}px`;
+			await new Promise((done) => setTimeout(done, 80));
+			const by = first.getBoundingClientRect().top - before;
+			assert.ok(Math.abs(by) < 1.5, `moved ${by} px at ${height}`);
+		}
+	});
 });

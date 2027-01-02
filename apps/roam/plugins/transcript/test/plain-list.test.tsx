@@ -488,47 +488,55 @@ describe("the transcript's list", () => {
 
 	// Near the start of a chat something below folds: there is less below than the reader was from the end, the browser cuts
 	// the position off, and WebKit tells of that scroll before the observer hears of the new height.
-	it("in WebKit keeps the reader near the top as something below gets shorter", async (t) => {
-		const page = await componentPage({ builtIns: [] });
-		const supports = CSS.supports.bind(CSS);
-		t.mock.method(CSS, "supports", (key: string, value?: string) =>
-			value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
-		);
-		page.render(
-			<div style={{ height: 400, display: "flex", flexDirection: "column" }}>
-				<PlainList<Row>
-					rows={[{ key: "edge" }, ...Array.from({ length: 8 }, (_, i) => ({ key: String(i) }))]}
-					renderRow={({ key }) => <div id={`row-${key}`} style={{ height: key === "7" ? 500 : 100 }} />}
-					anchorOf={(row) => row.key}
-					anchorAliasOf={() => undefined}
-					restoreAnchor={() => false}
-					deferEarlier={false}
-					earlier={false}
-					growing={false}
-					onEarlier={() => {}}
-					toEndLabel="Scroll to the end"
-				/>
-			</div>,
-		);
-		await page.loaded();
-		const scroller = document.querySelector<HTMLElement>("[data-transcript-scroller]")!;
-		const top = () => scroller.clientHeight - scroller.scrollHeight;
-		scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -900 }));
-		scroller.scrollTop = top() + 150;
-		scroller.dispatchEvent(new Event("scroll"));
-		await new Promise((done) => setTimeout(done, 400));
-		const row = document.getElementById("row-2")!;
-		const before = row.getBoundingClientRect().top;
-		document.getElementById("row-7")!.style.height = "40px";
-		// The layout cuts the position off, and its scroll is heard first.
-		assert.ok(scroller.scrollHeight > 0);
-		scroller.dispatchEvent(new Event("scroll"));
-		await new Promise((done) => setTimeout(done, 400));
-		assert.ok(
-			Math.abs(row.getBoundingClientRect().top - before) < 2,
-			`moved ${row.getBoundingClientRect().top - before} px`,
-		);
-	});
+	// Also right after the reader's own scroll, whose momentum the list waits out: they would stay at the very top.
+	for (const [when, quiet, first] of [
+		["", 400, "scroll"],
+		[", right after their scroll", 0, "scroll"],
+		[", right after their scroll, the observer first", 0, "observer"],
+	] as const)
+		it(`in WebKit keeps the reader near the top as something below gets shorter${when}`, async (t) => {
+			const page = await componentPage({ builtIns: [] });
+			const supports = CSS.supports.bind(CSS);
+			t.mock.method(CSS, "supports", (key: string, value?: string) =>
+				value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
+			);
+			page.render(
+				<div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+					<PlainList<Row>
+						rows={[{ key: "edge" }, ...Array.from({ length: 8 }, (_, i) => ({ key: String(i) }))]}
+						renderRow={({ key }) => <div id={`row-${key}`} style={{ height: key === "7" ? 500 : 100 }} />}
+						anchorOf={(row) => row.key}
+						anchorAliasOf={() => undefined}
+						restoreAnchor={() => false}
+						deferEarlier={false}
+						earlier={false}
+						growing={false}
+						onEarlier={() => {}}
+						toEndLabel="Scroll to the end"
+					/>
+				</div>,
+			);
+			await page.loaded();
+			const scroller = document.querySelector<HTMLElement>("[data-transcript-scroller]")!;
+			const top = () => scroller.clientHeight - scroller.scrollHeight;
+			scroller.dispatchEvent(new WheelEvent("wheel", { deltaY: -900 }));
+			scroller.scrollTop = top() + 150;
+			scroller.dispatchEvent(new Event("scroll"));
+			await new Promise((done) => setTimeout(done, quiet));
+			const row = document.getElementById("row-2")!;
+			const before = row.getBoundingClientRect().top;
+			document.getElementById("row-7")!.style.height = "40px";
+			// The layout cuts the position off, and its scroll is heard first, or the new height.
+			if (first === "scroll") {
+				assert.ok(scroller.scrollHeight > 0);
+				scroller.dispatchEvent(new Event("scroll"));
+			}
+			await new Promise((done) => setTimeout(done, 400));
+			assert.ok(
+				Math.abs(row.getBoundingClientRect().top - before) < 2,
+				`moved ${row.getBoundingClientRect().top - before} px`,
+			);
+		});
 
 	// The page keeps a place by the rows in view, the first one still drawn. The upper edge always is: a reload with it in view
 	// put the reader at the edge of the newest rows, near the chat's end.
