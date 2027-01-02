@@ -82,6 +82,10 @@ describe("a row far above the reader, in WebKit", () => {
 		const before = rows.slice(1, rows.indexOf(row("a:5000")));
 		assert.equal(before.length, 3);
 		assert.deepEqual(before.map(asleep), [true, true, true]);
+		for (const element of before) {
+			assert.equal(getComputedStyle(element).willChange, "auto", "sleeps in the sheet's picture");
+			assert.equal(getComputedStyle(element.assignedSlot!.parentElement!).willChange, "opacity");
+		}
 		assert.match(row("a:1000").textContent!, /^A short answer\./, "the words, for Find");
 		assert.equal(row("a:1000").childElementCount, 0);
 	});
@@ -91,6 +95,11 @@ describe("a row far above the reader, in WebKit", () => {
 		const answer = longAnswer();
 		assert.ok(isLong(LONG) && parts().length > 2, `${parts().length} parts`);
 		assert.ok(!asleep(row("a:5000")) && row("a:5000").querySelector("time") !== null, "the foot stays");
+		const tail = row("a:6000");
+		const far = [...tail.querySelector("[data-transcript-markdown]")!.children].filter(asleep);
+		assert.ok(far.length > 0 && tail.offsetHeight > 2048, "one answer taller than a picture");
+		for (const part of far)
+			assert.equal(getComputedStyle(part).willChange, "opacity", "never paint a sheet as tall as that answer");
 		const [text, height] = [answer.textContent, row("a:5000").offsetHeight];
 		row("a:5000").scrollIntoView();
 		await waitFor(() => assert.ok(!parts().some(asleep), "drawn again"));
@@ -159,6 +168,7 @@ describe("a row far above the reader, in WebKit", () => {
 		const [part, ...others] = row("a:1000").querySelector("[data-transcript-markdown]")!.children;
 		assert.equal(others.length, 0, "one part");
 		assert.ok(asleep(part!) && !asleep(row("a:1000")), "the part went, its row stays");
+		assert.equal(getComputedStyle(part!).willChange, "auto", "a short enough sheet paints the sleeping part");
 		const text = part!.textContent;
 		row("a:1000").scrollIntoView();
 		await waitFor(() => assert.ok(!asleep(part!), "drawn again"));

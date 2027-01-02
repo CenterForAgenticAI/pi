@@ -193,6 +193,7 @@ describe("the transcript's row layers", () => {
 			await waitFor(() => assert.ok(spare(far), "the far row gave up its elements"), { timeout: 5000 });
 			assert.equal(far.textContent, "Message 2", "still searchable");
 			assert.equal(far.childElementCount, 0);
+			assert.equal(getComputedStyle(far).willChange, "auto", "even a split sheet paints its sleeping rows together");
 			assert.ok(!spare(rows[3]!), "a settled row that must keep its state");
 			assert.equal(rows[17]!.assignedSlot!.parentElement!.childElementCount, 1, "the large block starts alone");
 			const height = list.scrollHeight;
@@ -360,6 +361,14 @@ describe("the transcript's row layers", () => {
 		await draw(1);
 		assert.ok(!bundle.isConnected, "the new bundle left");
 		assert.equal(changes + observer.takeRecords().length, 0, "the shadow root's own children never changed");
+		// A plugin can make this one-row sheet tall. Mark just our own row, not what the plugin put there.
+		const host = document.createElement("div");
+		host.style.height = "2500px";
+		first.after(host);
+		await waitFor(() => assert.ok(first.hasAttribute("data-row-tall")));
+		assert.ok(!host.hasAttribute("data-row-tall"));
+		host.remove();
+		await waitFor(() => assert.ok(!first.hasAttribute("data-row-tall")));
 	});
 
 	it("marks the row while any of its code blocks has several pieces", async (t) => {

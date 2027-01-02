@@ -120,8 +120,14 @@
 .content[data-layered]:not([data-row-popup]),
 .content[data-layered] .row:not([data-row-popup])[data-split-code],
 .layer:not([data-row-popup]),
-.layers > :is(p, h2, h3, h4, h5, h6, ul, ol, blockquote, details, figure, div, span):not([data-row-popup]),
-.spare {
+.layers > :is(p, h2, h3, h4, h5, h6, ul, ol, blockquote, details, figure, div, span):not([data-row-popup]) {
+	will-change: opacity;
+}
+
+/* Sleeping rows share their sheet's picture: WebKit walks even empty layers on each wheel event.
+ * A part of a tall answer still needs its own, or its words make WebKit paint a picture as tall
+ * as the whole answer (row-sheets.ts). */
+.row[data-row-tall] .spare {
 	will-change: opacity;
 }
 

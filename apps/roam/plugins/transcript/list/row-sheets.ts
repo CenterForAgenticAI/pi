@@ -24,6 +24,17 @@ function selected(sheet: Element, range: Range | undefined): boolean {
 	return false;
 }
 
+// Mark the rows too: only a tall sheet's sleeping parts need their own pictures. A CSS variable
+// inherited from the sheet makes WebKit style every word of a tall answer again after layout.
+function resize(sheet: Element, tall: boolean) {
+	if (sheet.hasAttribute("data-split") === tall) return;
+	sheet.toggleAttribute("data-split", tall);
+	for (const slot of sheet.children as HTMLCollectionOf<HTMLSlotElement>) {
+		for (const row of slot.assignedElements())
+			if (row.classList.contains(styles.row!)) row.toggleAttribute("data-row-tall", tall);
+	}
+}
+
 /** Paint groups for one WebKit column, updated before layout reads the rows. */
 export class RowSheets {
 	#column: HTMLElement | undefined;
@@ -40,11 +51,11 @@ export class RowSheets {
 		const selection = document.getSelection();
 		const range = selection && !selection.isCollapsed ? selection.getRangeAt(0) : undefined;
 		for (const { target, contentRect } of entries) {
-			const split = target.childElementCount > 1 && contentRect.height > this.#limit;
+			const split = contentRect.height > this.#limit;
 			if (selected(target, range)) this.#pending.set(target, split);
 			else {
 				this.#pending.delete(target);
-				target.toggleAttribute("data-split", split);
+				resize(target, split);
 			}
 		}
 	});
@@ -53,7 +64,7 @@ export class RowSheets {
 		for (const [sheet, split] of this.#pending) {
 			if (selected(sheet, range)) continue;
 			this.#pending.delete(sheet);
-			sheet.toggleAttribute("data-split", split);
+			resize(sheet, split);
 		}
 	}
 
@@ -64,7 +75,7 @@ export class RowSheets {
 			const style = new CSSStyleSheet();
 			style.replaceSync(`
 				div:not([data-row-popup]),
-				div[data-split] > slot::slotted(:not([data-row-popup])) { will-change: opacity; }
+				div[data-split] > slot:not(:only-child)::slotted(:not([data-row-popup], [data-spare])) { will-change: opacity; }
 			`);
 			shadow.adoptedStyleSheets = [style];
 			// A direct child added to or removed from the shadow root makes WebKit restyle
@@ -176,7 +187,11 @@ export class RowSheets {
 				this.#slots.set(row, slot);
 				cursor.added.push(row);
 			}
-			if (slot !== next) sheet.insertBefore(slot, next);
+			if (slot !== next) {
+				sheet.insertBefore(slot, next);
+				if (row.classList.contains(styles.row!))
+					row.toggleAttribute("data-row-tall", sheet.hasAttribute("data-split"));
+			}
 			next = slot.nextElementSibling;
 		}
 		return sheet;
