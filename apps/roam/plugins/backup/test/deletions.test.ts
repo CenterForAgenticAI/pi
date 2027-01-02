@@ -110,7 +110,11 @@ describe("a deleted session's backup", () => {
 				() => existsSync(join(world.folder, session)),
 				(there) => !there,
 			);
-			assert.equal(await has(world, session), false);
+			// Its rows go after the folder.
+			await eventually(
+				() => has(world, session),
+				(row) => !row,
+			);
 		});
 	});
 
