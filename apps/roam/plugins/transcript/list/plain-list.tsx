@@ -180,6 +180,7 @@ function puttingBack(element: HTMLElement): boolean {
 type SeenHeights = {
 	fallback: boolean;
 	both: boolean;
+	lastStart: number;
 	lastEnd: number;
 	gesture: ScrollGesture | undefined;
 	spring: { leaveAbove: number; held?: number; kind: "past" | "caught" | "turned" | "left" } | undefined;
@@ -214,6 +215,7 @@ function sawHeights(element: HTMLElement, seen: SeenHeights): void {
 	// A prepend in the reversed column adds to the height, not to the end.
 	const end = seen.lastEnd;
 	seen.lastEnd = endTop(element);
+	seen.lastStart = startTop(element);
 	if (seen.lastEnd > end && client === seen.lastClient && (seen.both || !reversed(element))) {
 		const top = element.scrollTop;
 		if (top > seen.lastTop && Math.abs(end - top) < 1) seen.reachedTop = top;
@@ -278,6 +280,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 		fallback: false,
 		/** WebKit can scroll both up and down from zero: history above, new lines below. */
 		both: false,
+		lastStart: 0,
 		lastEnd: 0,
 		/** The reader's first visible rows, for the fallback. */
 		kept: [] as readonly KeptRow[],
@@ -693,6 +696,22 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 	}, [own]);
 
 	/**
+	 * Near the chat's start, the browser moves the position down where what is below gets shorter, if only for one layout
+	 * (a line goes before its answer is there, a block is written anew). Put it back once there is room again; whether it
+	 * did. Not a reader's move, nor a match that Find brought up.
+	 */
+	const uncut = useCallback(() => {
+		const element = scroller.current;
+		const s = state.current;
+		if (element === null || !s.both || s.owner.kind !== "place" || gestured()) return false;
+		if (element.dataset.capped === undefined || element.dataset.restoring !== undefined) return false;
+		if (s.lastTop - s.lastStart > element.clientHeight || element.scrollTop <= s.lastTop) return false;
+		if (startTop(element) > s.lastTop || foundHere(element)) return false;
+		write(s.lastTop);
+		return true;
+	}, [gestured, write]);
+
+	/**
 	 * Hold the end a reader left. Let the new lines overflow and keep them reachable at positive
 	 * positions. Only at rest at the end or after the run let the column go back to ending at zero.
 	 */
@@ -712,7 +731,14 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 			if (row === undefined) return;
 			const rect = element.getBoundingClientRect();
 			if (rect.width === 0) return;
+			uncut();
 			const scale = element.offsetWidth / rect.width;
+			// At the chat's start the browser itself moves the position down where what is below got shorter, and the
+			// rows stay where they are: none of it is the reader's way.
+			const start = startTop(element);
+			const cut = element.scrollTop < start - 0.5 ? 0 : Math.max(0, start - Math.max(s.lastTop, s.lastStart));
+			s.lastTop += cut;
+			s.lastStart = start;
 			const moved =
 				(row.element.getBoundingClientRect().top - rect.top - row.top) * scale + element.scrollTop - s.lastTop;
 			if (!capped || Math.abs(moved) >= 0.5) {
@@ -747,7 +773,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 		// What already moved the reader in the layout it turns after (a row arriving as the run starts, an answer growing
 		// while a glide held the turn back) is put back too.
 		keepRow();
-	}, [gestured, keepRow, names, write]);
+	}, [gestured, keepRow, names, uncut, write]);
 
 	/**
 	 * Moves the position by whoever owns it, after a layout or the chrome's mark changed (`fromChrome`: its restore starts
@@ -959,6 +985,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 					}
 				},
 				moving,
+				uncut,
 			);
 			const stopLayers = layers?.attach(
 				element,
@@ -984,6 +1011,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 			s.lastHeight = element.scrollHeight;
 			s.lastClient = element.clientHeight;
 			s.lastEnd = endTop(element);
+			s.lastStart = startTop(element);
 			const atEnd = () => fromEnd(element) <= AT_END;
 			// A trackpad can send wheel steps against the loaded edge for seconds without
 			// moving another pixel. Once the rubber band is over, give it one step above.
@@ -1089,7 +1117,21 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 				scroller.current = null;
 			};
 		},
-		[observer, settled, own, afterLayout, readerTakes, near, layers, earlierWanted, drawFrom, readKept, turn, names],
+		[
+			observer,
+			settled,
+			own,
+			afterLayout,
+			readerTakes,
+			near,
+			layers,
+			earlierWanted,
+			drawFrom,
+			readKept,
+			turn,
+			names,
+			uncut,
+		],
 	);
 
 	// A scroll: the reader's own (by any input: a wheel, a finger, a key, the scroll bar) ends a visit's reveal, and
@@ -1099,6 +1141,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 		const element = scroller.current;
 		const s = state.current;
 		if (element === null) return;
+		if (uncut()) return;
 		// During the two frames after a finger's scrollend, a block swap can still slip
 		// the list up. It is not a new flick: neither wait for another end nor leave this one.
 		const afterEnd = s.owner.kind === "end" && s.gesture?.confirmingEnd;
@@ -1128,6 +1171,7 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 			(s.fallback && latest.current.growing && up < element.clientHeight / 2) ||
 			(performance.now() - s.changedAt < SETTLE_MS && up <= Math.min(s.changedBy, element.clientHeight));
 		s.swappedTop = undefined;
+		const shorter = s.fallback && element.scrollHeight < s.lastHeight && element.scrollTop - startTop(element) < 1;
 		sawHeights(element, s);
 		// Keep the first edge the flick ran past, not the one the answer grew to.
 		// Where nothing beyond zero is reachable that first edge was zero.
@@ -1196,9 +1240,18 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 		// before this event came (a long message folding under Show more) is what it still has to put back.
 		if (!ours) {
 			if (s.fallback) s.stockAfter = performance.now() + STOCK_QUIET_MS;
-			readKept();
-			if (s.both && s.owner.kind === "place" && latest.current.growing && element.dataset.capped === undefined)
+			// Something below got shorter than the reader is from the top: the browser cut the position off, and WebKit tells
+			// so before the observer hears of the new height. Their row goes back, not the one they were left at.
+			const cut = shorter && !reader && s.owner.kind === "place" && firstKept(s.kept, names) !== undefined;
+			if (!cut) readKept();
+			if (
+				s.both &&
+				s.owner.kind === "place" &&
+				latest.current.growing &&
+				(cut || element.dataset.capped === undefined)
+			)
 				turn();
+			if (cut) keepRow();
 		}
 		if (reader && element.dataset.restoring === undefined && s.owner.kind !== "glide") s.readerScrolled = true;
 		check();
