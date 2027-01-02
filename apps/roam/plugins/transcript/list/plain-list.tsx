@@ -101,6 +101,8 @@ const EDGE_WAIT_MS = 700;
 const AT_END = 4;
 /** A wheel's last step came a 134 ms frame late on Safari. Keep up to eight growths, not an entire wheel gesture. */
 const WHEEL_ENDS = 8;
+/** The keys a browser scrolls the focused list by. */
+const SCROLLS = new Set(["ArrowUp", "ArrowDown", " ", "Home", "End", "PageUp", "PageDown"]);
 /** A reveal steers for at most this many frames (rows drawn on the way move its row), then counts as placed. */
 const STEER_FRAMES = 60;
 
@@ -563,12 +565,16 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 			// Standing on its top, rows drawn above would move the reader while they scroll: they wait for rest (under a
 			// finger its next move would undo the write that puts the reader's row back).
 			if (s.fallback && !reversed(element) && (gestured() || element.scrollTop < 0)) return;
+			// Nor may they come under a key's smooth scroll, but where it has run into the top.
+			if (s.fallback && s.gesture?.keyed && top >= 1) return;
 			// No browser keeps a row at the first pixel: a step down first. A scroller standing on its end needs none.
 			if (top < 1 && !s.fallback) {
 				// At the first pixel a flick has ended (it ran into the top): only a finger still down holds the step back.
 				if (room >= 1 && s.gesture?.pressed !== true && (above || latest.current.earlier)) write(1);
 			} else if (above) {
-				const rows = STEP_ROWS * 2 ** Math.max(0, s.steps - EVEN_STEPS);
+				// Under a held key they come only here, where it has run into the top: enough for some presses more.
+				const rows =
+					s.fallback && s.gesture?.keyed ? AHEAD_ROWS : STEP_ROWS * 2 ** Math.max(0, s.steps - EVEN_STEPS);
 				s.steps += 1;
 				drawFrom(s.from - rows);
 				if (s.from - rows <= AHEAD_ROWS && latest.current.earlier) asks();
@@ -1046,12 +1052,26 @@ export function PlainList<R extends { readonly key: string }>(props: PlainListPr
 					if (s.owner.kind === "place" && !turned(s) && atEnd()) own(END);
 				},
 			});
+			// A press beside the text gives the list the focus, but in Safari leaves the caret in the composer, where a
+			// conversation opens with it: the arrows, Space, Home and End go there and scroll nothing. They are the list's as
+			// it has the focus; letters still go where the caret is.
+			const keyed = (event: KeyboardEvent) => {
+				if (event.target !== element || event.defaultPrevented || !SCROLLS.has(event.key)) return;
+				if (event.ctrlKey || event.altKey || event.metaKey) return;
+				const selection = document.getSelection();
+				const at = selection?.anchorNode;
+				const held = at instanceof Element ? at : at?.parentElement;
+				if (held instanceof HTMLElement && held.isContentEditable && !element.contains(held))
+					selection!.removeAllRanges();
+			};
+			if (s.fallback) element.addEventListener("keydown", keyed);
 			// The chrome starting to put the list back, or asking for a row: heard at once, and the row it asks for drawn
 			// before the frame paints (the chrome puts it back as soon as it is drawn).
 			const marks = new MutationObserver(() => flushSync(() => afterLayout(true)));
 			marks.observe(element, { attributes: true, attributeFilter: ["data-restoring", "data-scroll-wanted"] });
 			return () => {
 				marks.disconnect();
+				element.removeEventListener("keydown", keyed);
 				stopNear?.();
 				s.effects?.stop();
 				s.effects = undefined;

@@ -426,6 +426,66 @@ describe("the transcript's list", () => {
 		assert.equal(y(), before - 600, "same place after turning");
 	});
 
+	// A key's smooth scroll in WebKit counts the place it goes to from the content's top: rows drawn above meanwhile made
+	// one press of the up arrow go 2,400 to 7,200 px in a chat just opened (WebKit 27.2 on Linux).
+	it("in WebKit draws no rows above while a key's smooth scroll runs, except for Home and Command-Up", async (t) => {
+		const page = await componentPage({ builtIns: [] });
+		const supports = CSS.supports.bind(CSS);
+		t.mock.method(CSS, "supports", (key: string, value?: string) =>
+			value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
+		);
+		page.render(
+			<div style={{ height: 400, display: "flex", flexDirection: "column" }}>
+				<PlainList<Row>
+					rows={[{ key: "edge" }, ...Array.from({ length: 200 }, (_, i) => ({ key: String(i) }))]}
+					renderRow={({ key }) => <div style={{ height: 100 }}>{key}</div>}
+					anchorOf={(row) => row.key}
+					anchorAliasOf={() => undefined}
+					restoreAnchor={() => false}
+					deferEarlier={false}
+					earlier={false}
+					growing={false}
+					onEarlier={() => {}}
+					toEndLabel="Scroll to the end"
+				/>
+			</div>,
+		);
+		await page.loaded();
+		const scroller = document.querySelector<HTMLElement>("[data-transcript-scroller]")!;
+		const drawn = () => scroller.querySelectorAll("[data-row-key]").length;
+		const before = drawn();
+		const frame = () => new Promise((done) => requestAnimationFrame(done));
+		const press = (key: KeyboardEventInit) =>
+			scroller.dispatchEvent(new KeyboardEvent("keydown", { ...key, bubbles: true }));
+		press({ key: "ArrowUp" });
+		for (let n = 1; n <= 10; n++) {
+			if (n === 4) press({ key: "PageUp" });
+			if (n === 7) press({ key: " ", shiftKey: true });
+			scroller.scrollTop = -6 * n;
+			scroller.dispatchEvent(new Event("scroll"));
+			await frame();
+			assert.equal(drawn(), before, `${n} frames into the scroll`);
+		}
+		// Once it is over they come.
+		await waitFor(() => assert.ok(drawn() > before, "at rest"), { timeout: 3000 });
+
+		// Both keys are meant to run on into the rows coming above them, not to stop at the old top.
+		for (const key of [{ key: "Home" }, { key: "ArrowUp", metaKey: true }]) {
+			const after = drawn();
+			press(key);
+			const top = scroller.clientHeight - scroller.scrollHeight;
+			for (let n = 0; n < 10 && drawn() === after; n++) {
+				scroller.scrollTop = top + 600 - n * 40;
+				scroller.dispatchEvent(new Event("scroll"));
+				await frame();
+			}
+			assert.ok(
+				drawn() > after,
+				`${key.metaKey ? "Command-Up" : "Home"} drew older rows before reaching the old top`,
+			);
+		}
+	});
+
 	// The activity line turns its steps by the wheel and cancels it (#13888): read as the reader scrolling up, the list
 	// stopped following its end with nothing scrolled.
 	it("keeps following its end when a row takes the wheel for itself", async () => {
