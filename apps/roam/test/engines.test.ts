@@ -1,6 +1,5 @@
 // Browser tests for lazy Markdown engines (Shiki loaded by the transcript's warm-up), retry after a failed chunk load,
-// and plain code until its block settles; and
-// the page's two faces of Shiki going on after the other loaded a language that rebuilt a grammar they kept states of;
+// and code colored while it is written; and the page's two faces of Shiki going on after the other loaded a language that rebuilt a grammar they kept states of;
 // and the compiled patterns the page keeps, at most their bound.
 // roam-test: service worker (serving and retrying the page's chunks)
 
@@ -32,12 +31,6 @@ const diagram = (node: string) => `A diagram:\n\n\`\`\`mermaid\ngraph LR\n  A[St
 
 const drawn = (node: string) => `[...document.querySelectorAll("[data-transcript-answer] svg")]
 	.some((svg) => svg.textContent.includes(${JSON.stringify(node)}))`;
-
-const FRAMES_30 = `new Promise((resolve) => {
-	let left = 30;
-	const next = () => (--left === 0 ? resolve(true) : requestAnimationFrame(next));
-	requestAnimationFrame(next);
-})`;
 
 type StreamInput = Parameters<Reference<typeof TranscriptProbe>["stream"]>[0];
 
@@ -90,7 +83,7 @@ describe("the page's Markdown engines", { skip: BROWSER_SKIP }, () => {
 		["phone", PHONE, "light"],
 		["desktop", DESKTOP, "dark"],
 	] as const) {
-		it(`draw formulas, diagrams and code: KaTeX and Pele at first use, Shiki with the transcript's warm-up (${form}, ${colorScheme})`, async () => {
+		it(`draw formulas, diagrams and code: KaTeX and Pele at first use, Shiki as the page opens (${form}, ${colorScheme})`, async () => {
 			const { page, browser, answer } = await enginesWorld(viewport, colorScheme);
 			try {
 				let before: readonly string[] = [];
@@ -100,11 +93,11 @@ describe("the page's Markdown engines", { skip: BROWSER_SKIP }, () => {
 					before = now;
 					return added;
 				};
-				// The transcript warms Shiki and its common grammars at an idle moment; KaTeX and Pele wait for their parts.
-				await browser.wait(`${FETCHED}.includes("typescript") && ${FETCHED}.includes("json")`);
+				// The page fetches Shiki and the common grammars as it opens; KaTeX and Pele wait for their parts.
+				await browser.wait(`["typescript", "json", "python", "yaml"].every((name) => ${FETCHED}.includes(name))`);
 				const plain = await fetched();
 				for (const library of ["core", "langs", "engine-javascript", "javascript", "typescript", "json"])
-					assert.ok(plain.includes(library), `${library} warmed: ${plain.join(", ")}`);
+					assert.ok(plain.includes(library), `${library} fetched: ${plain.join(", ")}`);
 				for (const library of ["katex", "lazy"]) assert.ok(!plain.includes(library), library);
 
 				await answer("A formula: $$\\frac{1}{3}$$", formulas(1));
@@ -118,10 +111,10 @@ describe("the page's Markdown engines", { skip: BROWSER_SKIP }, () => {
 				assert.ok(!pele.includes("core") && !pele.includes("langs"), pele.join(", "));
 
 				await answer("Code:\n\n```ts\nexport const a = 1;\n```\n", colored("export"));
-				assert.deepEqual(await fetched(), [], "TypeScript's code colored with what the warm-up loaded");
+				assert.deepEqual(await fetched(), [], "TypeScript's code colored with what was there");
 
-				await answer("More:\n\n```python\ndef a():\n    return 1\n```\n", colored("def"));
-				assert.ok((await fetched()).includes("python"));
+				await answer("More:\n\n```lua\nlocal a = 1\nreturn a\n```\n", colored("return"));
+				assert.ok((await fetched()).includes("lua"));
 
 				assert.deepEqual(await browser.evaluate("window.violations"), []);
 				assert.deepEqual(browser.errors, []);
@@ -131,10 +124,10 @@ describe("the page's Markdown engines", { skip: BROWSER_SKIP }, () => {
 		});
 	}
 
-	it("a code block still being written shows plain, colored once it settles (desktop, dark)", async () => {
+	it("a code block still being written shows its colors, and keeps them as it settles (desktop, dark)", async () => {
 		const { page, browser, answer, stream } = await enginesWorld(DESKTOP, "dark");
 		try {
-			// Shiki and TypeScript's grammar loaded first: the plain code is the rule, not a load under way.
+			// Shiki and TypeScript's grammar loaded first.
 			await answer("Code:\n\n```ts\nexport const a = 1;\n```\n", colored("export"));
 			const startedAt = epochOf(Date.now());
 			const writing = "Writing:\n\n```ts\nexport const b = 2;\nexport const c = 3;\n";
@@ -143,9 +136,7 @@ describe("the page's Markdown engines", { skip: BROWSER_SKIP }, () => {
 			await browser.wait(
 				`document.querySelector(${JSON.stringify(note)})?.textContent.includes("const c = 3") === true`,
 			);
-			// Sample the open block after 30 frames with a warm grammar; this is not a deadline for highlighting.
-			await browser.evaluate(FRAMES_30);
-			assert.equal(await browser.evaluate(colored("export", note)), false, "the code being written shows plain");
+			await browser.wait(colored("export", note));
 			await stream({ text: `${writing}\`\`\`\n\nDone.`, deltas: 1, startedAt });
 			await browser.wait(colored("export", '[data-transcript-answer="final"]:last-of-type'));
 		} finally {

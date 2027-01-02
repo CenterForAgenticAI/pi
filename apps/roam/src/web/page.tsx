@@ -180,6 +180,8 @@ if (!("navigation" in window)) {
 function start(token: string): void {
 	const reports = pagePluginReports();
 	const host = Promise.withResolvers<Host<PiRoamPrincipal>>();
+	// Code that shows has its colors: the grammars come while the page asks for what it shows.
+	ENGINES.fetchGrammars();
 	ERRORS.connect(sendOnHost(host.promise));
 	// Every report goes to the console but what concerns a plugin turned off (`quiet-reports.ts`).
 	const quiet = new QuietReports((error) => {
