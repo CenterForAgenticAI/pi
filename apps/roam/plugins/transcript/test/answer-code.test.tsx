@@ -277,6 +277,48 @@ describe("code being written", () => {
 		return element;
 	}
 
+	it("shares the color budget across a frame, nearest first, without making visible code wait", async (t) => {
+		const supports = CSS.supports.bind(CSS);
+		t.mock.method(CSS, "supports", (key: string, value?: string) =>
+			value === undefined ? supports(key) : value === "-apple-system-body" || supports(key, value),
+		);
+		const element = await drawn(191);
+		const { tokenizer } = words();
+		const list = document.body.appendChild(document.createElement("div"));
+		list.setAttribute("data-transcript-scroller", "");
+		list.style.cssText = "height:400px;overflow:auto";
+		list.append(element);
+		element.style.paddingTop = "480px";
+		const code = element.querySelector("code")!;
+		code.style.cssText = "display:block;font:4px/5px monospace";
+		const pieces = [...element.querySelectorAll<HTMLElement>("[data-code-piece]")];
+		const text = Array.from({ length: 32 }, () => "key of ".repeat(7)).join("\n");
+		const texts = pieces.map((piece, i) => {
+			piece.style.display = "block";
+			piece.textContent = text + (i === pieces.length - 1 ? "" : "\n");
+			return piece.textContent;
+		});
+		t.after(colorAhead(element, texts, "x", tokenizer));
+		// Scroll, the commit's microtask and a second scroll can all ask in one frame.
+		list.dispatchEvent(new Event("scroll"));
+		await Promise.resolve();
+		list.dispatchEvent(new Event("scroll"));
+		const counts = () => pieces.map((piece) => piece.childElementCount);
+		assert.deepEqual(counts(), [0, 0, 0, 0, 0, 0], "the code ahead waits until after paint");
+		await waitFor(() => assert.ok(pieces[0]!.childElementCount > 0));
+		assert.deepEqual(counts(), [224, 0, 0, 0, 0, 0], "only the nearest piece fits");
+		list.scrollTop = list.scrollHeight;
+		list.dispatchEvent(new Event("scroll"));
+		assert.equal(plainInView(list), 0, "a jump past the budget shows the colors in this frame");
+		assert.ok(pieces.at(-1)!.childElementCount > 0);
+		await waitFor(() =>
+			assert.ok(
+				pieces.every((piece) => piece.childElementCount > 0),
+				"the rest follows",
+			),
+		);
+	});
+
 	it("costs a word its line, however long the code is", async () => {
 		const element = await drawn(200);
 		const { read, tokenizer } = words();

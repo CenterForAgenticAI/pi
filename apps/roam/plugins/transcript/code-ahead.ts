@@ -51,6 +51,9 @@ const GONE_VIEWS = 13;
  */
 const FRAME_WORDS = 300;
 
+/** WebKit may ask several times in one frame, each time for as much as ten views in a fast throw. */
+const AHEAD_WORDS = 400;
+
 /** How much of a frame finding colors in the background takes, in ms. */
 const TASK_MS = 6;
 
@@ -129,6 +132,7 @@ type View = { readonly top: number; readonly height: number };
 
 /** The code blocks in one scroller (`undefined`, the page). */
 export class CodeAhead {
+	readonly #webkit = CSS.supports("font", "-apple-system-body");
 	readonly #scroller: HTMLElement | null;
 	readonly #tokenizer: CodeTokenizer;
 	readonly #blocks = new Map<Element, Block>();
@@ -343,7 +347,7 @@ export class CodeAhead {
 			port1.onmessage = () => {
 				port1.close();
 				this.#awake = false;
-				if (this.#stale) this.#look();
+				if (this.#stale) this.#look("after");
 				this.#find();
 			};
 			port2.postMessage(undefined);
@@ -358,7 +362,7 @@ export class CodeAhead {
 	 * Colors what is near and makes plain what is far, the nearest first, and comes back for the rest; with `"soon"` only
 	 * colors what this frame and the next few can show.
 	 */
-	#look(what: "all" | "soon" = "all"): void {
+	#look(what: "all" | "soon" | "after" = "all"): void {
 		const view = this.#view();
 		// Hidden (another tab shows): as it was, for the moment it shows again.
 		if (view.height === 0) return;
@@ -395,11 +399,22 @@ export class CodeAhead {
 				this.#stale = true;
 				break;
 			}
+			// Scroll, the commit's microtask and the observer can all ask in one frame. In WebKit
+			// only the one call after paint colors ahead; what shows never waits.
+			if (this.#webkit && far > 0 && what !== "after") {
+				this.#stale = true;
+				break;
+			}
 			const { known } = block;
 			// What can wait waits for the background to find its colors.
 			while (soon && known.html.length <= index && this.#findNext(known));
 			const html = known.html[index];
 			if (html === undefined) continue;
+			// Keep a piece whole even when alone it is over budget.
+			if (this.#webkit && far > 0 && words > 0 && !fits(html, AHEAD_WORDS - words)) {
+				this.#stale = true;
+				break;
+			}
 			const piece = block.pieces[index]!;
 			// A hit of Find in code that was far away shows now: no waiting until the selection moves on.
 			if (held(block, index)) keepingSelection(piece, html);
@@ -495,6 +510,14 @@ export class CodeAhead {
 			},
 		);
 	}
+}
+
+/** The only elements in `htmlOf`'s escaped output are spans. Count only up to the remaining room. */
+function fits(html: string, left: number): boolean {
+	for (let at = html.indexOf("<span "); at !== -1; at = html.indexOf("<span ", at + 6)) {
+		if (--left < 0) return false;
+	}
+	return true;
 }
 
 /**
