@@ -437,7 +437,7 @@ export const ViewContent = memo(function ViewContent({
 	const keep = useCallback((value: boolean | undefined) => onKeep(pane, value), [onKeep, pane]);
 	if (entry !== undefined)
 		return (
-			<div className={className} data-coding-view={pane}>
+			<div className={className} data-coding-view={pane} data-scroll-name={`${session}/${pane}`}>
 				{conversation === undefined ? (
 					<Skeleton data-coding-view-loading="" />
 				) : (
@@ -447,7 +447,7 @@ export const ViewContent = memo(function ViewContent({
 		);
 	if (thing === undefined) return null;
 	return (
-		<div className={className} data-coding-view={pane}>
+		<div className={className} data-coding-view={pane} data-scroll-name={`${session}/${pane}`}>
 			<ThingContent onKeep={keep} onPiece={onPiece} piece={piece} session={session} thing={thing} />
 		</div>
 	);

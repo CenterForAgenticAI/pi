@@ -953,7 +953,9 @@ useEffect(() => setParentSummary(summary), [summary]); // the parent renders, th
   draw the same tree at the same entry: a scroller whose ancestors' classes changed (a state class on a wrapper) or that
   sits among a varying number of like siblings is not found and starts at its start. Keep state in data attributes, not
   classes, on a scroller's ancestors. A scroller left at its content's end is put at its end, where it is then (in a `flex-direction: column-reverse` scroller the end is position 0); one that follows its end itself (a transcript) marks itself `data-follows-end`, and is only told so for a frame (`data-restoring="end"`): it owns its position and puts itself there, unless a message it reveals for this visit takes the place (followed by the chrome as its content grows, a running turn would keep it restoring). A
-  scroller in a sheet or a popup (a portal outside the main area) is not kept: Back closes it.
+  scroller in a sheet or a popup (a portal outside the main area) is not kept: Back closes it. As the viewport crosses
+  between the phone's form and the desktop's, a transcript and the view in a session's pane, which each form draws in a
+  tree of its own, are put back by the same rules.
 - **A list keeps its reader's row, not the pixel**: rows whose heights may come out otherwise when the list is drawn
   again (a list's rows drawn anew, or loaded anew) carry `data-scroll-anchor="<a key stable for
   the row>"`. The chrome keeps the rows the scroller showed with their offsets, and on Back puts the first of them drawn

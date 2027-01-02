@@ -65,6 +65,7 @@ export function useEntryScroll(
 	frame: FramePage,
 	shows: MainShows,
 	leaving: RefObject<(() => void) | undefined>,
+	carry: RefObject<(() => () => void) | undefined>,
 ): void {
 	const entry = useSyncExternalStore(subscribe, currentId);
 	const url = useSyncExternalStore(subscribe, currentUrl);
@@ -170,6 +171,7 @@ export function useEntryScroll(
 			element.removeAttribute("tabindex");
 		};
 		leaving.current = leave;
+		carry.current = () => inside.carry();
 		navigation.addEventListener("navigate", stepping);
 		navigation.addEventListener("currententrychange", replaced);
 		addEventListener("pagehide", hidden);
@@ -180,6 +182,7 @@ export function useEntryScroll(
 		element.addEventListener("pointerdown", pressed, { capture: true });
 		return () => {
 			if (leaving.current === leave) leaving.current = undefined;
+			carry.current = undefined;
 			// Left already where the frame ran it as the main area's element went (its ref let go of it).
 			if (main.current !== null) leave();
 			navigation.removeEventListener("navigate", stepping);
@@ -193,7 +196,7 @@ export function useEntryScroll(
 			if (arrival.current?.kind === "restoring") arrival.current.restore.stop();
 			inside.close();
 		};
-	}, [main, positions, kept, leaving, sharing]);
+	}, [main, positions, kept, leaving, carry, sharing]);
 	// A layout effect: the entry's page is drawn, not yet painted. Not while it loads: the main area's position set then
 	// would be clamped to the loading page's height. A known limit: a page going back to loading on the same entry is
 	// clamped so and not put back when its view draws again (the arrival is drawn already); no known action

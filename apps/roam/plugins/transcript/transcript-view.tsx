@@ -594,6 +594,7 @@ function Conversation(
 								<section
 									className={styles.transcript}
 									aria-label={t("sessionView")}
+									data-scroll-name={`${session}/${conversation}`}
 									data-transcript={conversation}
 								>
 									{pending ? <Text role="status">{t("findingMessage")}</Text> : null}

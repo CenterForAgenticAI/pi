@@ -615,7 +615,7 @@ const MUTATIONS: readonly Mutation[] = [
 	{
 		rule: "ERNDL-1311 polish: the viewport's form follows the viewport across 48rem",
 		file: "src/api/v1/web/viewport.ts",
-		find: 'list.addEventListener("change", changed);',
+		find: 'list.addEventListener("change", tell);',
 		replace: "",
 		// The pane grid's case: nothing else re-renders it as the viewport changes (the chrome's frame is re-rendered by
 		// other hooks then, so its case passes without the subscription).
@@ -822,6 +822,30 @@ const MUTATIONS: readonly Mutation[] = [
 		replace: 'event.navigationType === "replace" || leave();',
 		tests: [`${C}/test/entry-scroll.test.ts`],
 		fails: "where it came to rest",
+	},
+	{
+		rule: "the viewport crosses between the page's forms: the reader is put back in the other",
+		file: `${C}/frame.tsx`,
+		find: "putBack?.();",
+		replace: "void putBack;",
+		tests: ["plugins/coding/test/form-change.test.ts"],
+		fails: "desktop: ",
+	},
+	{
+		rule: "the viewport crosses between the page's forms: the place is the one at rest, not at the new width",
+		file: `${C}/scrollers.ts`,
+		find: "const isAtRest = rested !== undefined && ",
+		replace: "const isAtRest = rested !== undefined && element.clientHeight < 0 && ",
+		tests: ["plugins/coding/test/form-change.test.ts"],
+		fails: "desktop: ",
+	},
+	{
+		rule: "a list following its end: its place looked for once, not at every line written",
+		file: `${C}/scrollers.ts`,
+		find: "if (rested?.kept[3] && atEnd(target)) {",
+		replace: "if (rested?.kept[3] && atEnd(target) && target.clientHeight === 0) {",
+		tests: [`${C}/test/scroll-end.test.tsx`],
+		fails: "looked for its place",
 	},
 	{
 		rule: "Back in Safari: an arrival waits until the frame drew its page",

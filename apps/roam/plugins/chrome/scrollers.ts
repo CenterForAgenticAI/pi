@@ -4,7 +4,10 @@
 //
 // A scroller is known by its place below the main area: per element, its tag, its class and how many earlier siblings
 // have both (a CSS module's class names its part; a state attribute, which changes, takes no part). One kept at a place
-// no element takes again stays at its start; one inside another scrolled one is not kept.
+// no element takes again stays at its start; one inside another scrolled one is not kept. Below an element with a name
+// (`data-scroll-name`: a transcript, a pane's view) the place counts from there, wherever that stands: the phone's form of
+// a session and the desktop's draw the same view at different places. As the viewport crosses between them, the
+// scrollers drawn anew are put back as at Back (`carry`).
 //
 // A scroller at its end is kept as at its end (`atEnd`): a list that grew meanwhile is put at its new end. Otherwise it
 // is put back by its first drawn row carrying a `data-scroll-anchor` key, at that row's offset, however the rows above it
@@ -16,7 +19,10 @@ import { EntryRecord, type EntryStorage } from "./entry-positions.ts";
 import { chromePlugin } from "./plugin.ts";
 import { type Aim, type Held, PERSON, QUIET_MS, restore, type Waiting } from "./restore.ts";
 
-/** An element's place below the main area: per element from the main area down, its tag, class and index among both. */
+/**
+ * An element's place below the main area: per element from the main area down, its tag, class and index among both; from
+ * the nearest one with a name (`data-scroll-name`), that as `NAMED`, its name and its index among those of that name.
+ */
 export type Place = readonly (readonly [tag: string, className: string, index: number])[];
 
 /**
@@ -44,6 +50,9 @@ export type KeptScroller = readonly [
 	anchors: readonly ScrollAnchor[],
 ];
 
+/** What stands for the tag of an element known by its name (`Place`). */
+const NAMED = "";
+
 /** The session storage record of the scrollers' positions: an entry's id to its scrollers kept, the latest last. */
 const RECORD = chromePlugin.id("scrollers");
 
@@ -60,6 +69,15 @@ const AT_END = 4;
  * another, and once he is there, what he missed may still come in below him, or above.
  */
 const ROWS: Held = { quiet: 3000, settled: QUIET_MS, most: 3000 };
+
+/**
+ * How long after a scroll's end a scroller's rows are read: once its page drew the last of it, and not for each of the
+ * writes of a list that keeps its reader's row as an answer grows.
+ */
+const REST_MS = 50;
+
+/** So many scroll events with no scroll's end among them are a reader's scroll, not a list's writes. */
+const SCROLLING = 3;
 
 /** The scrollers inside `main`: the ones the page scrolled, and the restore of an entry's. */
 export class Scrollers {
@@ -93,12 +111,46 @@ export class Scrollers {
 	readonly #acted = () => this.#endSearch();
 	readonly #heard = (event: Event) => {
 		const target = event.target;
-		if (target !== this.#main && target instanceof HTMLElement) this.#note(target);
+		if (target === this.#main || !(target instanceof HTMLElement)) return;
+		this.#note(target);
+		const rested = this.#rested.get(target);
+		if (rested !== undefined) rested.moves++;
+	};
+
+	/**
+	 * Where each scroller with a name stood when it last came to rest, for `carry`: as the page crosses between its forms,
+	 * the one left is laid out at the new width already, its rows elsewhere. `moves`: its scroll events since its last
+	 * scroll ended, one for a list's own write that keeps the reader's row, many as the reader scrolls.
+	 */
+	readonly #rested = new WeakMap<HTMLElement, { readonly kept: KeptScroller; moves: number }>();
+	#resting:
+		| { readonly timer: ReturnType<typeof setTimeout>; readonly elements: Set<WeakRef<HTMLElement>> }
+		| undefined;
+	readonly #rests = (event: Event) => {
+		const target = event.target;
+		if (!(target instanceof HTMLElement)) return;
+		const rested = this.#rested.get(target);
+		// A list following its end as an answer is written comes to rest at every line, still at its end.
+		if (rested?.kept[3] && atEnd(target)) {
+			rested.moves = 0;
+			return;
+		}
+		const slot = this.#slots.get(target);
+		if (slot === undefined || target.closest("[data-scroll-name]") === null) return;
+		if (atEnd(target)) {
+			this.#rested.set(target, { kept: standing(target, this.#main), moves: 0 });
+			return;
+		}
+		if (rested?.kept[3]) this.#rested.delete(target);
+		if (rested !== undefined) rested.moves = 0;
+		this.#resting ??= { timer: setTimeout(() => this.#readRested(), REST_MS), elements: new Set() };
+		this.#resting.elements.add(slot);
 	};
 
 	constructor(main: HTMLElement) {
 		this.#main = main;
 		main.addEventListener("scroll", this.#heard, { capture: true, passive: true });
+		main.addEventListener("scrollend", this.#rests, { capture: true, passive: true });
 	}
 
 	/**
@@ -108,20 +160,59 @@ export class Scrollers {
 	 * (a list's rows), so its place could name another element.
 	 */
 	take(): readonly KeptScroller[] {
-		const kept: KeptScroller[] = [...this.#pending];
+		return [...this.#pending, ...this.#taken().map(({ kept }) => kept)];
+	}
+
+	/** The scrolled elements to keep, each with where it is (`take`). */
+	#taken(): { readonly element: HTMLElement; readonly kept: KeptScroller }[] {
+		const taken: { readonly element: HTMLElement; readonly kept: KeptScroller }[] = [];
 		const scrolled = this.#inMain();
 		for (const element of scrolled) {
 			if (scrolled.some((other) => other !== element && other.contains(element))) continue;
 			const waiting = this.#waiting.get(element);
 			if (waiting !== undefined && !waiting.restore.yielded()) {
-				kept.push(waiting.kept);
+				taken.push({ element, kept: waiting.kept });
 				continue;
 			}
-			const [top, left] = [element.scrollTop, element.scrollLeft];
-			const end = atEnd(element);
-			kept.push([placeOf(element, this.#main), top, left, end, end ? [] : anchorsShown(element)]);
+			taken.push({ element, kept: standing(element, this.#main) });
 		}
-		return kept;
+		return taken;
+	}
+
+	/**
+	 * For a change of the page's form at one entry (the phone's and the desktop's): called before the document changes,
+	 * it answers what to call after. Each scroller with a name (`Place`) that the other form draws anew is put back.
+	 */
+	carry(): () => void {
+		const before = this.#taken().flatMap(({ element, kept }) => {
+			const rested = this.#rested.get(element);
+			const isShown = element.clientHeight > 0;
+			// One the reader scrolls as the page crosses is read at the new width: near its place, not at it. One not laid
+			// out (a pane behind another on a phone) has the place it rested at, or none.
+			const isAtRest = rested !== undefined && (!isShown || rested.moves < SCROLLING);
+			const at = isAtRest && !this.#waiting.has(element) ? rested.kept : isShown ? kept : undefined;
+			return at !== undefined && isNamed(at) ? [{ element, at }] : [];
+		});
+		return () => {
+			const gone = before.filter(({ element }) => !this.#main.contains(element));
+			if (gone.length > 0) this.#put([...this.#pending, ...gone.map(({ at }) => at)]);
+		};
+	}
+
+	/** Reads where the scrollers that came to rest stand (`#rested`). */
+	#readRested(): void {
+		// Set until its timer runs this.
+		const { elements } = this.#resting!;
+		this.#resting = undefined;
+		for (const slot of elements) {
+			const element = slot.deref();
+			if (element === undefined || !this.#main.contains(element) || element.clientHeight === 0) continue;
+			// Where it was put back by what stood at the edge in the other form, that stays what it goes by: turned to and fro,
+			// a phone shows the same again.
+			const was = this.#rested.get(element)?.kept;
+			if (was !== undefined && !was[3] && stands(element, was)) continue;
+			this.#rested.set(element, { kept: standing(element, this.#main), moves: 0 });
+		}
 	}
 
 	/**
@@ -130,9 +221,14 @@ export class Scrollers {
 	 */
 	restore(kept: readonly KeptScroller[]): void {
 		this.stop();
+		this.#put(kept);
+	}
+
+	/** Puts `kept` back, each once an element takes its place; other restores go on. */
+	#put(kept: readonly KeptScroller[]): void {
 		this.#pending = [...kept];
 		this.#find();
-		if (this.#pending.length > 0) {
+		if (this.#pending.length > 0 && !this.#searching) {
 			this.#searching = true;
 			for (const type of PERSON) this.#main.addEventListener(type, this.#acted, { capture: true, passive: true });
 		}
@@ -151,6 +247,8 @@ export class Scrollers {
 	close(): void {
 		this.stop();
 		this.#main.removeEventListener("scroll", this.#heard, { capture: true });
+		this.#main.removeEventListener("scrollend", this.#rests, { capture: true });
+		clearTimeout(this.#resting?.timer);
 		if (this.#unmark === undefined) return;
 		cancelAnimationFrame(this.#unmark.frame);
 		this.#unmarked();
@@ -231,6 +329,7 @@ export class Scrollers {
 				this.#watch();
 			};
 			const restored = restore(element, aim, ended, first === undefined ? undefined : ROWS);
+			if (isNamed(kept)) this.#rested.set(element, { kept, moves: 0 });
 			if (restored.kind === "waiting") {
 				this.#waiting.set(element, { restore: restored, kept });
 				// The first row it showed, asked for while it is put back: a list that draws only some of its rows (a virtual
@@ -287,10 +386,33 @@ function atEnd(scroller: HTMLElement): boolean {
 	return top > 0 && scroller.scrollHeight - scroller.clientHeight - top <= AT_END;
 }
 
+/** Where `element` stands in `main` now, as it is kept. */
+function standing(element: HTMLElement, main: HTMLElement): KeptScroller {
+	const end = atEnd(element);
+	const anchors = end ? [] : anchorsShown(element);
+	return [placeOf(element, main), element.scrollTop, element.scrollLeft, end, anchors];
+}
+
+/** Whether `element` stands where `kept` says, by its rows. */
+function stands(element: HTMLElement, kept: KeptScroller): boolean {
+	const { position, final } = aimOf(element, kept)();
+	return final && Math.abs(position[0] - element.scrollTop) < 2;
+}
+
+/** Whether `kept`'s place starts at an element with a name. */
+function isNamed(kept: KeptScroller): boolean {
+	return kept[0][0]?.[0] === NAMED;
+}
+
 /** `element`'s place below `main` (`element` inside it). */
 function placeOf(element: HTMLElement, main: HTMLElement): Place {
 	const place: [string, string, number][] = [];
 	for (let node: Element = element; node !== main; node = node.parentElement!) {
+		const name = node.getAttribute("data-scroll-name");
+		if (name !== null) {
+			place.push([NAMED, name, namedIn(main, name).indexOf(node)]);
+			break;
+		}
 		const [tag, className] = [node.tagName, node.getAttribute("class") ?? ""];
 		let index = 0;
 		for (let sibling = node.previousElementSibling; sibling !== null; sibling = sibling.previousElementSibling)
@@ -300,10 +422,21 @@ function placeOf(element: HTMLElement, main: HTMLElement): Place {
 	return place.reverse();
 }
 
+/** The elements in `main` named `name`, in order (one conversation can stand in two panes). */
+function namedIn(main: HTMLElement, name: string): Element[] {
+	return [...main.querySelectorAll(`[data-scroll-name="${CSS.escape(name)}"]`)];
+}
+
 /** The element at `place` below `main`, where one is drawn there (an HTML element). */
 function elementAt(main: HTMLElement, place: Place): HTMLElement | undefined {
 	let node: Element = main;
 	for (const [tag, className, index] of place) {
+		if (tag === NAMED) {
+			const named = namedIn(main, className)[index];
+			if (named === undefined) return undefined;
+			node = named;
+			continue;
+		}
 		let found: Element | undefined;
 		let count = 0;
 		for (const child of node.children)

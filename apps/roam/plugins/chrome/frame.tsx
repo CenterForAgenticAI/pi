@@ -34,7 +34,7 @@ import {
 	useMainCommandScope,
 	useRoute,
 } from "@earendil-works/pi-roam/v1/web/kit";
-import { type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { Component, type RefObject, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { ChromeChoice } from "./chrome-choice.ts";
 import { PageCommands } from "./commands.tsx";
 import { HostNeedsSeparateBar } from "./contract.web.ts";
@@ -84,6 +84,8 @@ function Chrome() {
 	// The entry scroll's leave (`useEntryScroll`), run as the main area's element goes: before the views in it are taken
 	// apart, a portal's too.
 	const leaving = useRef<(() => void) | undefined>(undefined);
+	// Puts the main area's scrollers back where the page's other form draws them anew (`FormChange`).
+	const carry = useRef<(() => () => void) | undefined>(undefined);
 	// What an app deciding on the chrome said last: none until it says (hidden), forgotten when it goes. While the
 	// first address loads, nothing is known of what draws it: no chrome yet either, so an app keeping a reader in never
 	// shows it for a moment (a later address keeps the page drawn before it, chrome and all, until it is decided).
@@ -166,7 +168,9 @@ function Chrome() {
 						screen={screen}
 						shows={next.kind === "loading" ? "loading" : whole ? "page" : "main"}
 						leaving={leaving}
+						carry={carry}
 					/>
+					<FormChange carry={carry} narrow={narrow} />
 				</Layout.Root>
 			</TitleRowContext.Provider>
 			<ModalRouteHost main={main} />
@@ -184,13 +188,36 @@ function EntryScroll({
 	screen,
 	shows,
 	leaving,
+	carry,
 }: FramePage & {
 	readonly main: RefObject<HTMLElement | null>;
 	readonly shows: MainShows;
 	readonly leaving: RefObject<(() => void) | undefined>;
+	readonly carry: RefObject<(() => () => void) | undefined>;
 }) {
-	useEntryScroll(main, { address, screen }, shows, leaving);
+	useEntryScroll(main, { address, screen }, shows, leaving, carry);
 	return null;
+}
+
+/**
+ * The page crosses between its phone's and its desktop's form (a phone turned, a window resized): views an app draws anew
+ * then keep their place (`Scrollers.carry`). A class, as only one hears of a commit before it changes the document.
+ */
+class FormChange extends Component<{
+	readonly carry: RefObject<(() => () => void) | undefined>;
+	readonly narrow: boolean;
+}> {
+	override getSnapshotBeforeUpdate(before: { readonly narrow: boolean }): (() => void) | null {
+		return before.narrow === this.props.narrow ? null : (this.props.carry.current?.() ?? null);
+	}
+
+	override componentDidUpdate(_props: object, _state: object, putBack: (() => void) | null): void {
+		putBack?.();
+	}
+
+	override render() {
+		return null;
+	}
 }
 
 /**
